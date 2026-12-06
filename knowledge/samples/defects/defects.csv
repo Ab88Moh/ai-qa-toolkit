@@ -1,0 +1,5 @@
+defect_id,req_id,severity,summary,root_cause
+DEF-17,REQ-001,high,Failed attempt counter not reset after successful login,Counter reset missing in login service
+DEF-23,REQ-004,critical,Transfer of exactly 5000 EUR rejected although within limit,Off-by-one: limit check used < instead of <=
+DEF-31,REQ-005,medium,Paid transfer could be reopened via API,Missing state check in API endpoint
+DEF-40,REQ-002,low,Password with 64 characters rejected,Maximum length checked as < 64

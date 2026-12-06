@@ -1,0 +1,26 @@
+# Runs before every commit (pre-commit install). Static testing of our own code, shift left.
+repos:
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.8.4
+    hooks:
+      - id: ruff
+        args: [--fix]
+      - id: ruff-format
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v5.0.0
+    hooks:
+      - id: check-yaml
+      - id: end-of-file-fixer
+        exclude: ^src/aiqa/bench/samples/
+      - id: trailing-whitespace
+        exclude: ^src/aiqa/bench/samples/
+      - id: check-added-large-files
+        args: [--maxkb=2000]
+  - repo: local
+    hooks:
+      - id: component-tests
+        name: component tests (fast)
+        entry: python -m pytest tests/component -q -p no:cacheprovider
+        language: system
+        pass_filenames: false
+        files: ^(src|tests)/

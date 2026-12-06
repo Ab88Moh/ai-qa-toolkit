@@ -1,0 +1,57 @@
+# Tool benchmarks run here, not on a 4 GB laptop. Start from the GUI (Tool benchmark page) or the Actions tab.
+name: Benchmark
+
+on:
+  workflow_dispatch:
+    inputs:
+      group:
+        description: Tool group
+        type: choice
+        options: [all, static_analysis, test_automation, llm_models, ci_cd]
+        default: all
+  schedule:
+    - cron: "17 3 * * 1"   # weekly, Monday 03:17 UTC
+
+permissions:
+  contents: read
+  actions: write   # the CI/CD group starts ci.yml to time GitHub Actions
+
+jobs:
+  bench:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [static_analysis, test_automation, llm_models, ci_cd]
+    env:
+      AIQA_DATA: data
+      AIQA_EMBEDDER: fastembed
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Skip groups that were not selected
+        id: sel
+        run: echo "run=${{ (github.event_name == 'schedule' || inputs.group == 'all' || inputs.group == matrix.group) }}" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        if: steps.sel.outputs.run == 'true'
+      - uses: actions/setup-python@v5
+        if: steps.sel.outputs.run == 'true'
+        with: { python-version: "3.12", cache: pip }
+      - name: Install the toolkit and the candidates
+        if: steps.sel.outputs.run == 'true'
+        run: |
+          pip install -e .
+          pip install ruff pylint pytest robotframework
+      - name: Start Ollama and pull the light-profile model
+        if: steps.sel.outputs.run == 'true' && matrix.group == 'llm_models'
+        run: |
+          docker run -d -p 11434:11434 --name ollama ollama/ollama:latest
+          sleep 5
+          curl -s http://localhost:11434/api/pull -d '{"name": "qwen2.5:1.5b"}' | tail -1
+      - name: Benchmark
+        if: steps.sel.outputs.run == 'true'
+        run: aiqa index && aiqa bench ${{ matrix.group }} --experimental
+      - uses: actions/upload-artifact@v4
+        if: steps.sel.outputs.run == 'true'
+        with:
+          name: benchmark-results-${{ matrix.group }}
+          path: data/benchmarks/*.json

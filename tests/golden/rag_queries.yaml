@@ -1,0 +1,32 @@
+# Golden queries for samples/requirements_v1.pdf. kind: en | de | cross (query language differs from the story)
+queries:
+  - {q: "account locked after failed logins", expect: "Account lockout", kind: en}
+  - {q: "lockout duration 15 minutes", expect: "Account lockout", kind: en}
+  - {q: "password guessing protection", expect: "Account lockout", kind: en}
+  - {q: "failed attempt counter reset", expect: "Account lockout", kind: en}
+  - {q: "password length 8 to 64 characters", expect: "Password rules", kind: en}
+  - {q: "password must contain a digit", expect: "Password rules", kind: en}
+  - {q: "uppercase letter special character", expect: "Password rules", kind: en}
+  - {q: "session ends when inactive", expect: "Session timeout", kind: en}
+  - {q: "inactivity logout", expect: "Session timeout", kind: en}
+  - {q: "export account statements PDF", expect: "Reporting", kind: en}
+  - {q: "statement export 12 months", expect: "Reporting", kind: en}
+  - {q: "Tageslimit Überweisung", expect: "Überweisungslimit", kind: de}
+  - {q: "Überweisung über 5000 EUR abgelehnt", expect: "Überweisungslimit", kind: de}
+  - {q: "Mindestbetrag 1 EUR", expect: "Überweisungslimit", kind: de}
+  - {q: "Status der Überweisung", expect: "Überweisungsstatus", kind: de}
+  - {q: "Status offen genehmigt bezahlt", expect: "Überweisungsstatus", kind: de}
+  - {q: "bezahlte Überweisung wieder öffnen", expect: "Überweisungsstatus", kind: de}
+  - {q: "Freigabe einer Überweisung", expect: "Überweisungsstatus", kind: de}
+  - {q: "Kontosperre nach Fehlversuchen", expect: "Account lockout", kind: cross}
+  - {q: "Passwort Länge", expect: "Password rules", kind: cross}
+  - {q: "Sitzung beenden bei Inaktivität", expect: "Session timeout", kind: cross}
+  - {q: "Kontoauszug exportieren", expect: "Reporting", kind: cross}
+  - {q: "daily transfer limit", expect: "Überweisungslimit", kind: cross}
+  - {q: "transfer rejected above limit", expect: "Überweisungslimit", kind: cross}
+  - {q: "transfer status paid", expect: "Überweisungsstatus", kind: cross}
+  - {q: "payment approval workflow", expect: "Überweisungsstatus", kind: cross}
+  - {q: "minimum transfer amount", expect: "Überweisungslimit", kind: cross}
+  - {q: "Anmeldung gesperrt", expect: "Account lockout", kind: cross}
+  - {q: "Sonderzeichen im Passwort", expect: "Password rules", kind: cross}
+  - {q: "Auszug für zwölf Monate", expect: "Reporting", kind: cross}

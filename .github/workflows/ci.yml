@@ -1,0 +1,79 @@
+# Tests the toolkit's own code on every push and pull request. Uses the mock LLM: no keys, no model downloads.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:   # also started by the CI/CD benchmark (GitHub Actions timing)
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip }
+      - run: pip install ruff mypy
+      - name: Lint and format (static testing of our own code)
+        run: |
+          ruff check src tests gui samples
+          ruff format --check src tests gui samples
+      - name: Type check (informational)
+        run: mypy src/aiqa --ignore-missing-imports || true
+
+  test:
+    needs: lint
+    runs-on: ubuntu-latest
+    env:
+      AIQA_PROVIDER: mock
+      AIQA_EMBEDDER: hash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip }
+      - run: pip install -e ".[dev]" robotframework
+      - name: Component, integration, system and acceptance tests + coverage gate
+        run: pytest -m "not model" --cov=aiqa --cov-branch --cov-report=xml --cov-fail-under=80 --junitxml=reports/junit.xml
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-results
+          path: |
+            reports/junit.xml
+            coverage.xml
+
+  model-tests:
+    # Real multilingual embedding model (downloaded from Hugging Face) and the golden RAG queries.
+    needs: test
+    runs-on: ubuntu-latest
+    env:
+      AIQA_EMBEDDER: fastembed
+      FASTEMBED_CACHE_PATH: /home/runner/.cache/fastembed
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip }
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/fastembed
+          key: fastembed-${{ hashFiles('aiqa.yaml') }}
+      - run: pip install -e ".[dev]"
+      - run: pytest -m model -v
+      - name: RAG golden-set evaluation (fails below the thresholds in aiqa.yaml)
+        run: AIQA_DATA=/tmp/aiqa aiqa rag-eval
+
+  docker:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: false
+          tags: ai-qa-toolkit:ci

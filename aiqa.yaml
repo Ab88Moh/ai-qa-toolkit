@@ -1,0 +1,48 @@
+# AI QA Toolkit configuration. Environment variables override some values (see README).
+
+llm:
+  provider: mock            # mock | ollama | openai | anthropic   (env: AIQA_PROVIDER)
+  model: qwen2.5:1.5b       # Ollama model; use qwen2.5:7b or llama3.1:8b in CI / Codespaces (env: AIQA_MODEL)
+  ollama_url: http://localhost:11434
+  temperature: 0.2
+  timeout_s: 300
+
+embedding:
+  provider: fastembed       # fastembed | hash   (hash = offline, for unit tests only; env: AIQA_EMBEDDER)
+  dense_model: sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2
+
+qdrant:
+  mode: local               # local (folder, no Docker) | server   (env: AIQA_QDRANT_MODE)
+  path: data/qdrant
+  url: http://localhost:6333
+
+rag:
+  top_k: 5
+  chunk_tokens: 400
+  overlap: 0.15
+  match_threshold: 0.85     # similarity for matching stories between PDF versions
+  min_recall_at_5: 0.8      # golden-set thresholds checked in CI
+  min_mrr: 0.6
+
+gates:
+  gate1_min_score: 70       # testability score 0-100 per story
+  gate2_min_judge: 4.0      # average judge score 1-5
+  max_retries: 2
+
+agents:
+  max_steps_orchestrator: 40
+  max_tool_calls_design: 6
+  output_language: auto     # auto | en | de
+
+techniques: [equivalence_partitioning, boundary_value_analysis, decision_table, state_transition, atdd]
+
+benchmark:
+  weights: { quality: 0.40, speed: 0.25, cost: 0.20, effort: 0.15 }
+  repetitions: 3
+  cpu_minute_rate: 0.008    # USD per CPU-minute, used to price local runs
+  profile: light            # light | standard | full
+
+paths:
+  data: data
+  knowledge: knowledge
+  reports: reports

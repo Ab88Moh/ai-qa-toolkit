@@ -1,0 +1,162 @@
+"""Agent 3 · Test design: decides which ISTQB techniques fit a story, retrieves business rules and
+similar past tests (RAG), generates test cases per technique, checks coverage and closes gaps."""
+
+from __future__ import annotations
+
+import re
+from typing import Any
+
+from ..llm.mock import analyse_story
+from ..schemas import Requirement, TestCase, TestStep
+from .base import ToolAgent
+from .review import STORY_FIELDS
+
+TECHNIQUES = [
+    "equivalence_partitioning",
+    "boundary_value_analysis",
+    "decision_table",
+    "state_transition",
+    "atdd",
+]
+
+
+def _tokens(t: str) -> set[str]:
+    return set(re.findall(r"[a-zäöüß0-9]{3,}", t.lower()))
+
+
+class TestDesignAgent(ToolAgent):
+    __test__ = False
+    name = "test_design"
+    decide_task = "design.decide"
+    max_steps = 14
+
+    def __init__(
+        self,
+        llm,
+        store=None,
+        techniques: list[str] | None = None,
+        max_gen_calls: int = 6,
+        log=None,
+        lang_out: str = "auto",
+    ):
+        super().__init__(llm, log)
+        self.store = store
+        self.techniques = techniques or TECHNIQUES
+        self.max_gen = max_gen_calls
+        self.lang_out = lang_out
+
+    def tools(self):
+        story = self.req.model_dump(include=STORY_FIELDS)
+        if self.lang_out in ("en", "de"):
+            story["lang"] = self.lang_out
+        tools: dict[str, Any] = {}
+
+        tools["analyse_story"] = lambda: analyse_story(story)
+
+        def retrieve_domain_rules() -> list[dict[str, Any]]:
+            if self.store is None:
+                return []
+            hits = self.store.search(
+                "domain_docs",
+                f"{self.req.title} {self.req.goal} " + " ".join(self.req.acceptance_criteria),
+                k=3,
+            )
+            return [{"id": h["id"], "source": h["source"], "text": h["text"]} for h in hits]
+
+        def retrieve_similar_tests() -> list[dict[str, Any]]:
+            if self.store is None:
+                return []
+            hits = self.store.search("test_history", f"{self.req.title} {self.req.goal}", k=5)
+            return [{"id": h["id"], "doc_type": h.get("doc_type"), "text": h["text"]} for h in hits]
+
+        tools["retrieve_domain_rules"] = retrieve_domain_rules
+        tools["retrieve_similar_tests"] = retrieve_similar_tests
+
+        def make_gen(t: str):
+            def gen(only: list[str] | None = None) -> dict[str, Any]:
+                if self._gen_calls >= self.max_gen:
+                    return {"error": f"limit of {self.max_gen} generation calls reached", "cases": []}
+                self._gen_calls += 1
+                ctx = self.last("retrieve_domain_rules", []) + [
+                    {"id": x["id"], "text": x["text"]} for x in self.last("retrieve_similar_tests", [])
+                ]
+                out = self.llm.complete_json(
+                    "design.generate",
+                    {
+                        "story": story,
+                        "technique": t,
+                        "context": ctx,
+                        "only": only or [],
+                        "examples": [
+                            x["text"]
+                            for x in self.last("retrieve_similar_tests", [])
+                            if x.get("doc_type") == "test"
+                        ][:3],
+                        "feedback": self.feedback,
+                    },
+                )
+                self._add(t, out.get("cases", []))
+                return out
+
+            return gen
+
+        for t in self.techniques:
+            tools[f"gen_{t}"] = make_gen(t)
+
+        def check_coverage() -> dict[str, Any]:
+            uncovered = []
+            for c in self.req.acceptance_criteria:
+                ct = _tokens(c)
+                hit = any(
+                    len(ct & _tokens(x.expected_result + " " + x.rationale + " " + x.title)) / max(1, len(ct))
+                    >= 0.5
+                    for x in self.cases
+                )
+                if not hit:
+                    uncovered.append(c)
+            return {
+                "criteria": len(self.req.acceptance_criteria),
+                "uncovered": uncovered,
+                "n_cases": len(self.cases),
+            }
+
+        tools["check_coverage"] = check_coverage
+        return tools
+
+    def _add(self, technique: str, raw: list[dict[str, Any]]) -> None:
+        seen = {(c.technique, c.title.lower(), c.expected_result.lower()) for c in self.cases}
+        for x in raw:
+            key = (technique, str(x.get("title", "")).lower(), str(x.get("expected_result", "")).lower())
+            if key in seen or not x.get("expected_result"):
+                continue
+            seen.add(key)
+            n = len([c for c in self.all_cases if c.req_id == self.req.id]) + len(self.cases) + 1
+            self.cases.append(
+                TestCase(
+                    id=f"TC-{self.req.id}-{n:02d}",
+                    req_id=self.req.id,
+                    technique=technique,
+                    title=str(x.get("title", ""))[:120],
+                    preconditions=list(x.get("preconditions", [])),
+                    inputs=dict(x.get("inputs", {})),
+                    steps=[TestStep(**s) for s in x.get("steps", []) if "action" in s and "expected" in s],
+                    expected_result=str(x["expected_result"]),
+                    priority=x.get("priority", "medium"),
+                    lang=self.req.lang if self.lang_out == "auto" else self.lang_out,
+                    rationale=str(x.get("rationale", "")),
+                    sources=list(x.get("sources", [])),
+                )
+            )
+
+    def design(
+        self, req: Requirement, existing: list[TestCase] | None = None, feedback: list[str] | None = None
+    ) -> tuple[list[TestCase], list[dict[str, str]]]:
+        """Return (new test cases, technique decisions with reasons)."""
+        self.req, self.cases, self.all_cases, self._gen_calls = req, [], existing or [], 0
+        self.feedback = feedback or []
+        hist = self.loop(
+            {"story_id": req.id, "task": "design test cases"},
+            extra={"story": req.model_dump(include=STORY_FIELDS), "techniques": self.techniques},
+        )
+        why = [{"tool": h["action"], "why": h.get("why", "")} for h in hist if h["action"].startswith("gen_")]
+        return self.cases, why

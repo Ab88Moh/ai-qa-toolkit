@@ -1,0 +1,185 @@
+# AI QA Toolkit
+
+**Review requirements, then design tests: ISTQB Foundation Level techniques, run by AI agents, inside a DevOps pipeline.**
+
+A requirements PDF (free text, English and/or German) or an Excel sheet goes in. The toolkit:
+
+1. **extracts** the user stories, with page references, for you to confirm,
+2. **reviews** each story like an ISTQB static review (ambiguity, completeness, testability, consistency with domain documents) and stops vague stories at **Gate 1**,
+3. **designs test cases** with the technique that fits each story (equivalence partitioning, boundary value analysis, decision table, state transition, ATDD), using **RAG** over business rules and past tests,
+4. **judges** every test case (correctness, duplicates, grounding in a source) and enforces **Gate 2**,
+5. writes a **test design completion report** with a traceability matrix, and waits for your **sign-off**,
+6. runs an **impact analysis** when a new version of the PDF arrives and re-runs only what changed,
+7. **benchmarks tools** of the same kind (static analysis, test automation, LLM models, CI/CD) on speed, cost, quality and effort, and recommends one.
+
+Everything runs without paid accounts: a rule-based **mock LLM** on a small laptop, **Ollama** models in GitHub Actions or Codespaces. OpenAI and Anthropic adapters are optional and used only if you add a key.
+
+> Architecture diagram: [`docs/architecture.html`](docs/architecture.html) (open in a browser).
+> Windows setup: [`docs/SETUP-windows.md`](docs/SETUP-windows.md).
+
+![Gate 1 review](docs/img/gate1.png)
+
+---
+
+## Quick start (Windows, PowerShell)
+
+```powershell
+git clone https://github.com/<your-account>/ai-qa-toolkit.git
+cd ai-qa-toolkit
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install -e ".[dev]"
+
+aiqa index                                   # index knowledge/ (downloads the embedding model once, ~220 MB)
+streamlit run gui/app.py                     # GUI on http://localhost:8501
+```
+
+On macOS/Linux, activate with `source .venv/bin/activate`.
+
+**Without internet access to Hugging Face**, use the offline test embedder: `$env:AIQA_EMBEDDER="hash"` (keyword-like quality only, no cross-language search).
+
+### Try the demo flow in the GUI
+
+1. **Knowledge base** → *Re-index changed files*.
+2. **Upload** → `samples/requirements_v1.pdf` → *Extract stories* → check them → *Confirm stories and start*.
+3. **Gate 1 review** → the story *Session timeout* fails (vague words). Edit its criteria, e.g.
+   `Given a customer is inactive, when 10 minutes have passed, then the session ends`, then *Save my edit* and *Finish Gate 1*.
+4. **Gate 2 review** → keep, edit or reject test cases → *Apply decisions and finish Gate 2*.
+5. **Sign off** → download the report and test cases → *Approve*.
+6. **Upload** `samples/requirements_v2.pdf` with *Import as new version* → **Change report**: 1 changed, 1 editorial, 1 deleted, 1 added story; the old tests of the changed story are *suspect*, those of the deleted one *obsolete*.
+7. **Search** → try `Tageslimit`, `password length`, or (with the real embedding model) the cross-language query `Kontosperre`.
+
+### Command line
+
+```text
+aiqa index                         index knowledge/ (only changed files)
+aiqa search "Tageslimit"           find related stories
+aiqa run FILE.pdf --auto           CI mode; exit 0 ready, 2 Gate 1 failures, 3 Gate 2 failures
+aiqa run FILE.pdf --new-version    compare with the last signed-off run (impact analysis)
+aiqa bench static_analysis         benchmark a tool group
+aiqa rag-eval                      golden-set retrieval test (recall@5, MRR)
+aiqa runs                          list runs
+```
+
+---
+
+## How it maps to ISTQB, GenAI and DevOps
+
+| Step | ISTQB Foundation Level v4.0 | GenAI | DevOps |
+|---|---|---|---|
+| PDF / Excel import, confirmation | Test basis; traceability starts with IDs (1.4) | LLM extraction from free text, one call per section | Requirements versioned like code |
+| Review agent, Gate 1 | Static testing, checklist-based review (3); entry criteria (5.1) | Checklist prompt, structured JSON, RAG consistency check | Failing gate = failing check |
+| Rewrite agent | Early defect removal, shift left (2.1, 3.1) | Given/When/Then proposals, never invented numbers | PR comment with questions |
+| Test design agent | EP, BVA, decision table, state transition (4.2); ATDD (4.5) | Tool-using agent picks techniques; RAG for rules and similar tests | Prompts versioned and reviewed |
+| Quality judge, Gate 2 | Reviewing testware, test oracle problem; exit criteria (5.1) | LLM-as-judge, grounding check, duplicates | Retry ≤ 2 with feedback |
+| Report, sign-off | Test completion report, traceability (5.3); independence (1.5) | AI summary, labelled and editable | Artifacts, PR approval |
+| New version | Maintenance testing, impact analysis (2.3); regression (2.2) | Content matching of stories, editorial vs changed | Re-index on push |
+| Tool selection agent | Tool selection and pilot project (6.2) | RAG explains measured results | Benchmarks in Actions |
+
+Human decisions are recorded in an audit trail at **Upload, Change report, Gate 1, Gate 2 and Sign off**. Gates are plain code: agents cannot skip or pass them.
+
+## The six agents
+
+| Agent | Decides | Tools it may call |
+|---|---|---|
+| Orchestrator | next step, from the steps the state machine allows | dispatch to the agents below |
+| Review | order of checks | checklist review, retrieve domain passages, consistency check |
+| Rewrite | — | retrieve glossary, rewrite story |
+| Test design | which techniques fit, when coverage is enough | analyse story, retrieve rules / similar tests, 5 generators, check coverage |
+| Quality judge | — | schema check, duplicates, score cases with grounding, gaps |
+| Tool selection | re-run if results are noisy (CV > 15%) | retrieve tool docs, run benchmark, rank, explain |
+
+Every agent call is logged (agent, tool, reason, time, tokens) and visible on the **Run monitor** page. Unknown tools are reported back to the model, never executed, and every loop has a step limit.
+
+Input adapters and the report builder are **plain code with one optional LLM call**, because their steps are known in advance and numbers must be exact.
+
+## RAG
+
+* **Qdrant**: local folder mode on a laptop (no Docker), server mode in Codespaces/CI. One setting: `qdrant.mode`.
+* **Collections**: `requirements` (all versions, `current` flag), `domain_docs`, `test_history` (tests and defects), `tool_knowledge`.
+* **Hybrid search**: dense vectors (`paraphrase-multilingual-MiniLM-L12-v2` via fastembed, English and German in one space) + keyword vectors with English/German stemming and German compound endings, fused with RRF.
+* **Your documents**: put them in `knowledge/private/<domain|tests|defects|tools>/` or upload them in the GUI. That folder is in `.gitignore`. Only `knowledge/samples/` is committed.
+* **Quality**: `tests/golden/rag_queries.yaml` (30 queries: English, German, cross-language) gives recall@5 and MRR in CI.
+
+## Tool benchmarks
+
+Weights (in `aiqa.yaml`): **quality 40 %, speed 25 %, cost 20 %, effort 15 %**. Each candidate runs the same task 3 times on the same machine; the median counts. Cost = CPU minutes × a rate you set. Quality is counted on sample projects with **planted defects**.
+
+| Group | Candidates | Status |
+|---|---|---|
+| Static analysis | ruff, pylint (SonarQube: experimental) | ready: 8 planted defects in `bench/samples/static` |
+| Test automation | pytest, Robot Framework (Playwright, Selenium, Cypress: experimental) | ready: 3 planted bugs in `bench/samples/testauto` |
+| LLM models | Ollama models (qwen2.5, llama3.1, mistral) | ready in CI / Codespaces (needs Ollama) |
+| CI/CD | GitHub Actions (via API), Jenkins, GitLab Runner | experimental: definitions only |
+
+Candidates whose tools are missing are **skipped and listed**, never estimated. On a 4 GB PC, start benchmarks from the GUI on **GitHub Actions** (`benchmark.yml`) and load the result file.
+
+## Testing the toolkit itself
+
+| Test level | Folder | Examples |
+|---|---|---|
+| Component | `tests/component` | adapters, gates (BVA on thresholds 69/70/71 and 3.9/4.0/4.1), mock rules, scoring, Ollama client |
+| Component integration | `tests/integration` | Qdrant store, agents with RAG, real benchmark runs, CLI |
+| System | `tests/system` | full pipeline v1 → sign-off, v2 impact analysis, every GUI page (Streamlit AppTest) |
+| Acceptance | `tests/acceptance` | golden boundaries (7/8/64/65 …), golden RAG queries; real-model tests marked `model` |
+
+```powershell
+pytest -m "not model" --cov=aiqa          # offline, ~1 min, coverage gate 80 % in CI
+pytest -m model                           # needs the embedding model
+```
+
+## CI/CD (GitHub Actions)
+
+| Workflow | When | What |
+|---|---|---|
+| `ci.yml` | every push / PR | ruff lint + format, tests with coverage gate, real-model RAG tests, Docker build |
+| `qa-pipeline.yml` | PR that changes requirements, or manual | the pipeline with an Ollama model; Gate failures fail the check; report as artifact and PR comment |
+| `rag-index.yml` | push to `knowledge/` | index into a Qdrant server, golden-set evaluation |
+| `benchmark.yml` | manual (from the GUI) or weekly | one job per tool group, results as artifacts |
+| `release.yml` | tag `v*` | Docker image to GitHub Container Registry |
+
+Codespaces: `.devcontainer/` gives Python 3.12, Docker and the full stack (`docker compose up -d`: GUI + Ollama + Qdrant).
+
+## Configuration
+
+`aiqa.yaml`, overridable with environment variables:
+
+| Variable | Values |
+|---|---|
+| `AIQA_PROVIDER` | `mock` (default), `ollama`, `openai`, `anthropic` |
+| `AIQA_MODEL` | e.g. `qwen2.5:1.5b` (laptop), `qwen2.5:7b` (CI/Codespaces) |
+| `AIQA_EMBEDDER` | `fastembed` (default), `hash` (offline tests) |
+| `AIQA_QDRANT_MODE` | `local` (default), `server` |
+| `AIQA_DATA` | data folder (runs, index, benchmarks) |
+
+## Limitations (honest)
+
+* The **mock LLM** uses simple rules. It makes the pipeline, GUI and tests work offline, but its review and test design are far weaker than a real model's. Use Ollama (7B+) for real work.
+* Small local models (1.5B–3B) often return weaker JSON and German; expect retries and more edits at the gates.
+* The toolkit **designs** tests; it does not execute them. The report says "ready for test execution", not "ready for release".
+* The sample requirements contain only 6 stories, so recall@5 is easy to reach; MRR is the more telling number.
+* CI/CD and UI-automation benchmark candidates are defined but experimental.
+* **Qdrant local mode** allows one process at a time: close the GUI before running `aiqa index` or `aiqa run` on the same data folder (or use server mode).
+
+## Project layout
+
+```text
+src/aiqa/
+  adapters/     pdf.py, excel.py → requirements.json
+  agents/       orchestrator, review, rewrite, test_design, judge, tool_selection
+  rag/          chunk, embed, sparse, store (Qdrant), ingest, evaluate
+  impact/       version matching and impact analysis
+  report/       completion report builder + HTML template
+  bench/        groups, runner, samples with planted defects
+  llm/          gateway: mock, ollama, openai*, anthropic*
+  prompts/      one prompt template per task
+  gates.py  decisions.py  state.py  workspace.py  cli.py
+gui/app.py      Streamlit GUI
+knowledge/      samples/ (committed), private/ (ignored)
+samples/        requirements_v1.pdf, requirements_v2.pdf, Excel template, make_samples.py
+tests/          component, integration, system, acceptance, golden/
+```
+
+## License
+
+MIT, see [LICENSE](LICENSE). Sample documents are fictional.

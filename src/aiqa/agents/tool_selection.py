@@ -1,0 +1,83 @@
+"""Agent 5 · Tool selection: benchmarks interchangeable tools and recommends one (ISTQB FL v4.0, 6.2).
+Speed, cost and quality come only from measured runs. Documentation (RAG) only explains the result."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from ..bench import runner
+from ..config import Settings
+from .base import ToolAgent
+
+
+class ToolSelectionAgent(ToolAgent):
+    name = "tool_selection"
+    decide_task = "tool_selection.decide"
+    max_steps = 8
+
+    def __init__(self, llm, settings: Settings, store=None, log=None, include_experimental: bool = False):
+        super().__init__(llm, log)
+        self.settings, self.store, self.experimental = settings, store, include_experimental
+
+    def tools(self):
+        b = self.settings.benchmark
+
+        def retrieve_tool_docs() -> list[dict[str, Any]]:
+            if self.store is None:
+                return []
+            from ..bench.groups import GROUPS
+
+            names = " ".join(c.tool for c in GROUPS[self.group]["candidates"])
+            hits = self.store.search("tool_knowledge", f"{self.group.replace('_', ' ')} {names}", k=8)
+            return [
+                {"id": h["id"], "tool": h.get("tool", ""), "source": h["source"], "text": h["text"]}
+                for h in hits
+            ]
+
+        def run_benchmark(extra_repetitions: int = 0) -> dict[str, Any]:
+            res = runner.run_group(
+                self.group,
+                b.repetitions + int(extra_repetitions),
+                b.profile,
+                b.cpu_minute_rate,
+                self.experimental,
+            )
+            self.result = res
+            return {
+                "measured": [m["tool"] for m in res["measured"]],
+                "skipped": res["skipped"],
+                "max_cv": res["max_cv"],
+            }
+
+        def rank() -> dict[str, Any]:
+            self.ranking = runner.score(self.result["measured"], b.weights)
+            return {"order": [(r["tool"], r["total"]) for r in self.ranking]}
+
+        def explain() -> dict[str, Any]:
+            docs = self.last("retrieve_tool_docs", [])
+            return self.llm.complete_json(
+                "tool_selection.explain", {"group": self.group, "ranking": self.ranking, "docs": docs}
+            )
+
+        return {
+            "retrieve_tool_docs": retrieve_tool_docs,
+            "run_benchmark": run_benchmark,
+            "rank": rank,
+            "explain": explain,
+        }
+
+    def select(self, group: str) -> dict[str, Any]:
+        self.group, self.result, self.ranking = group, {"measured": [], "skipped": []}, []
+        self.loop({"group": group, "task": "benchmark and recommend"})
+        exp = self.last("explain") or {}
+        return {
+            "group": group,
+            "task": self.result.get("task", ""),
+            "weights": self.settings.benchmark.weights,
+            "ranking": self.ranking,
+            "skipped": self.result.get("skipped", []),
+            "recommendation": self.ranking[0]["tool"] if self.ranking else None,
+            "explanation": exp.get("explanation", ""),
+            "doc_notes": exp.get("doc_notes", {}),
+            "note": "Scores are measured; documentation is used only to explain them.",
+        }

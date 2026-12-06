@@ -1,0 +1,31 @@
+# Full stack for machines with 16 GB RAM or more (GitHub Codespaces 4-core): GUI + Ollama + Qdrant server.
+# Start:  docker compose up -d   then pull a model once:  docker compose exec ollama ollama pull qwen2.5:7b
+# Open:   http://localhost:8501
+services:
+  gui:
+    build: .
+    ports: ["8501:8501"]
+    environment:
+      AIQA_PROVIDER: ollama
+      AIQA_MODEL: qwen2.5:7b
+      AIQA_OLLAMA_URL: http://ollama:11434
+      AIQA_QDRANT_MODE: server
+      AIQA_QDRANT_URL: http://qdrant:6333
+    volumes:
+      - ./data:/app/data
+      - ./knowledge/private:/app/knowledge/private
+    depends_on: [ollama, qdrant]
+
+  ollama:
+    image: ollama/ollama:latest
+    ports: ["11434:11434"]
+    volumes: [ollama:/root/.ollama]
+
+  qdrant:
+    image: qdrant/qdrant:latest
+    ports: ["6333:6333"]
+    volumes: [qdrant:/qdrant/storage]
+
+volumes:
+  ollama:
+  qdrant:

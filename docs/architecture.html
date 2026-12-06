@@ -1,0 +1,463 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI QA Toolkit Architecture</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Source+Serif+4:opsz,wght@8..60,600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: an engineer's architecture brief, calm and exact.
+   IDEA: a newspaper explainer page about one multi-agent pipeline, swimlanes as the graphic.
+   PICTURE: a five-lane map: people, orchestrator, specialist agents, local tools, outputs.
+   COLOUR and TYPE: white, ink, red for gates and human decisions, slate for agents; Source Serif 4 + Inter.
+   LAYOUT: red tab, full-width headline, wide diagram band, then agent table, adapter, tool selection, GUI, repo. */
+:root{color-scheme:light dark;
+ --bg:light-dark(#ffffff,#10191e);--ink:light-dark(#121212,#e8edf0);--mute:light-dark(#555b60,#9aa8b0);
+ --red:light-dark(#e3120b,#ff5a4f);--slate:light-dark(#2e6f8e,#7fb6d1);
+ --panel:light-dark(#e3ecf0,#16242b);--aif:light-dark(#eef5f8,#13303d);--rule:light-dark(#c9d3d8,#2b3b44)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(28px,4vw,64px) max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.tab{display:inline-block;background:var(--red);color:#fff;font-weight:600;font-size:13px;padding:4px 10px;margin-bottom:18px}
+h1,h2{font-family:"Source Serif 4",Georgia,serif;font-weight:600;line-height:1.05;text-wrap:balance;margin:0 0 14px}
+h1{font-size:clamp(32px,4.6vw,52px);max-width:24ch}
+h2{font-size:clamp(24px,2.6vw,32px);padding-top:18px;border-top:1px solid var(--ink)}
+h3{font-size:17px;margin:22px 0 8px}
+.dek{font-size:17px;max-width:70ch;color:var(--mute);margin:0 0 16px}
+.dek b{color:var(--ink);font-weight:600}
+nav.scroll{display:flex;gap:6px 22px;flex-wrap:nowrap;font-size:14px;margin-top:22px;padding-bottom:4px}
+nav a{color:var(--ink);white-space:nowrap;text-underline-offset:3px}
+.diagram{background:var(--panel)}
+figure{margin:0}
+.scroll{overflow-x:auto}
+.scroll svg{display:block;min-width:1000px;width:100%;height:auto}
+figcaption{font-size:14px;color:var(--mute);margin-top:12px;max-width:84ch}
+.key{display:flex;flex-wrap:wrap;gap:8px 22px;font-size:13px;margin-top:10px}
+.key span{display:inline-flex;align-items:center;gap:8px}
+.sw{width:18px;height:12px;border:1.5px solid var(--ink);display:inline-block}
+.sw.ai{border-color:var(--slate);background:var(--aif)}
+.sw.gate{border-color:var(--red);transform:rotate(45deg);width:11px;height:11px}
+.sw.llm{border-style:dashed;border-color:var(--slate)}
+.sw.hu{border:0;width:12px;height:12px;border-radius:50%;background:var(--red)}
+/* svg */
+.ln{fill:none;stroke:currentColor;stroke-width:1.5}
+.dash{fill:none;stroke:var(--slate);stroke-width:1.2;stroke-dasharray:4 4}
+.hl{fill:none;stroke:var(--red);stroke-width:1.5;stroke-dasharray:2 4}
+.box{fill:var(--bg);stroke:currentColor;stroke-width:1.5}
+.box.ai{fill:var(--aif);stroke:var(--slate)}
+.box.orc{fill:var(--aif);stroke:var(--slate);stroke-width:2.2}
+.box.gw{fill:var(--bg);stroke:var(--slate);stroke-dasharray:6 4}
+.gate{fill:var(--bg);stroke:var(--red);stroke-width:2}
+.lane{fill:var(--bg)}.lane.alt{fill:var(--panel)}
+.t1{font:600 13px Inter,sans-serif;fill:currentColor}
+.t2{font:11.5px Inter,sans-serif;fill:var(--mute)}
+.tl{font:600 13px Inter,sans-serif;fill:currentColor}
+.tlab{font:500 11px Inter,sans-serif;fill:var(--mute)}
+.tr{font:600 11px Inter,sans-serif;fill:var(--red)}
+.hu{fill:var(--red)}
+/* tables */
+table{border-collapse:collapse;width:100%;font-size:14px}
+th{text-align:left;font-weight:600;border-bottom:1.5px solid var(--ink);padding:8px 12px 8px 0;vertical-align:bottom}
+td{border-bottom:1px solid var(--rule);padding:10px 12px 10px 0;vertical-align:top}
+td:first-child{font-weight:600}
+td.num,th.num{text-align:right;white-space:nowrap}
+.cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:40px}
+@media(max-width:860px){.cols{grid-template-columns:minmax(0,1fr)}}
+pre{background:var(--panel);padding:18px;font:13px/1.55 ui-monospace,Menlo,Consolas,monospace;margin:0;overflow-x:auto}
+.copy{font:600 14px Inter,sans-serif;min-height:44px;padding:0 16px;border:1.5px solid var(--ink);background:var(--bg);color:var(--ink);cursor:pointer;margin-bottom:10px}
+.copy:focus-visible{outline:3px solid var(--slate);outline-offset:2px}
+.weights{display:grid;gap:10px;margin:14px 0 8px;max-width:560px}
+.w{display:grid;grid-template-columns:7.5em minmax(0,1fr) 3em;align-items:center;gap:10px;font-size:14px}
+.w i{display:block;height:14px;background:var(--slate)}
+.w:first-child i{background:var(--red)}
+.w b{text-align:right;font-weight:600}
+.screens{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:0 28px}
+.screens p{margin:0;padding:12px 0;border-top:1px solid var(--rule);font-size:15px}
+.screens b{display:block}
+.chain{display:flex;flex-wrap:wrap;gap:10px;margin:18px 0}
+.chain div{border:1.5px solid var(--ink);padding:10px 12px;font-size:14px;flex:1 1 140px}
+.chain div b{display:block}
+.chain div small{color:var(--mute);font-size:13px}
+.chain .g{border-color:var(--red)}
+.note{font-size:13px;color:var(--mute)}
+code{overflow-wrap:anywhere;font-size:.92em}
+html{scroll-padding-top:24px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--rule)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;font-weight:600;color:var(--mute)}.stack td:empty{display:none}}
+</style><script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script></head>
+<body>
+
+<header class="band"><div class="wrap">
+ <span class="tab">Architecture, as built (v0.1)</span>
+ <h1>AI QA Toolkit: six agents where judgment is needed, plain code everywhere else</h1>
+ <p class="dek">A requirements PDF (or an Excel sheet) goes in. <b>Plain code with an LLM helper</b> extracts the user stories into validated JSON, and a <b>RAG pipeline</b> indexes them, together with domain documents, past tests and defects, and tool documentation, in Qdrant. You can search all stories by keyword in the GUI, and a new PDF version triggers an <b>impact analysis</b> that re-runs only what changed. An <b>orchestrator agent</b> then hands each step to one of five specialist agents: review, rewrite, test design, quality judge and tool selection. At the end, <b>plain code</b> builds the test design completion report, and the LLM writes only its summary paragraph. <b>Gates 1 and 2 are fixed rules the agents cannot skip</b>, and a person makes the final decision at three points in the Streamlit GUI. No paid accounts are needed. You develop on your PC with a mock LLM; the real Ollama models and the tool benchmarks run on free GitHub Actions runners or in GitHub Codespaces. OpenAI and Claude stay optional and are switched on only if you add a key.</p>
+ <nav class="scroll" aria-label="Sections"><a href="#agents">Agents</a><a href="#adapter">Input</a><a href="#rag">RAG</a><a href="#versions">New versions</a><a href="#tools">Tool selection</a><a href="#report">Report</a><a href="#human">Human in the loop</a><a href="#gui">GUI</a><a href="#where">Where it runs</a><a href="#devops">DevOps</a><a href="#repo">Repository</a></nav>
+</div></header>
+
+<section class="band diagram"><div class="wrap">
+ <figure>
+  <div class="scroll"><svg id="flow" viewBox="0 0 1250 650" role="img" aria-label="Five-lane architecture: the GUI or CI starts a run; the orchestrator agent dispatches work to the data adapter, review, rewrite, test design, judge, tool selection and report agents; Gate 1 and Gate 2 are fixed rules with human decisions; agents call a local LLM gateway and a benchmark sandbox; the report agent publishes all outputs."></svg></div>
+  <figcaption>The orchestrator decides which agent runs next and passes JSON between them, but it can't skip a gate. A failed Gate 1 goes to the rewrite agent and then to you. A failed Gate 2 goes back to test design, at most twice. Test design and the quality judge retrieve passages from Qdrant, which go into their LLM prompts. The tool selection agent benchmarks tools in the cloud sandbox, and its ranking reaches you through the report builder.</figcaption>
+ </figure>
+ <div class="key">
+  <span><i class="sw"></i>Plain code, entry point or output</span>
+  <span><i class="sw ai"></i>AI agent</span>
+  <span><i class="sw gate"></i>Fixed quality gate</span>
+  <span><i class="sw hu"></i>Human decision in the GUI</span>
+  <span><i class="sw llm"></i>Calls the LLM gateway or RAG</span>
+ </div>
+</div></section>
+
+<section class="band" id="agents"><div class="wrap">
+ <h2>Six agents, each with one job</h2>
+ <p class="dek">An agent is used only where the next action isn't known in advance and the LLM has to choose a tool, look at the result and try again. Each agent receives JSON and returns JSON that is checked against a Pydantic schema. It can only call the tools listed for it, and it has a step limit, so a run can't loop forever.</p>
+ <table class="stack">
+  <thead><tr><th>Agent</th><th>Input → output</th><th>Tools it may call</th><th>ISTQB link</th><th>Guardrail</th></tr></thead>
+  <tbody id="agentRows"></tbody>
+ </table>
+ <h3 style="margin-top:30px">Two steps that are plain code, with one optional LLM call</h3>
+ <table class="stack">
+  <thead><tr><th>Step</th><th>Done by code</th><th>The one LLM call</th><th>Why not an agent</th></tr></thead>
+  <tbody id="codeRows"></tbody>
+ </table>
+</div></section>
+
+<section class="band" id="adapter" style="padding-top:0"><div class="wrap">
+ <h2>Input adapters: PDF or Excel in, the same JSON out</h2>
+ <p class="dek">Your requirements PDF is free text, so splitting it into stories can't be done with fixed rules alone. The PDF adapter is plain code that extracts text and tables page by page (pdfplumber), splits them into sections by headings, and then makes <b>one LLM call per section</b> to pull out candidate stories: role, goal, benefit, acceptance criteria, business rules. Each story keeps its page numbers and the exact source sentences. You confirm, merge or correct the extracted stories on the Upload page before anything else runs. On your PC this extraction needs the small Ollama model or a run in Codespaces, because the mock LLM can't read real text.</p>
+ <h3>Excel adapter (kept as a second input)</h3>
+ <div class="cols">
+  <div>
+   <p class="dek">Reading the sheet, checking required fields, generating IDs and validating the schema are plain code (pandas, openpyxl, Pydantic). Known column names are matched with a synonym table. Only if a column is still unmatched, or one cell holds several acceptance criteria, does the adapter make one LLM call. You confirm its suggestion on the Upload page before the run starts, and each mapping is written into the JSON as a note.</p>
+   <h3>Template columns (a template.xlsx ships with the repo)</h3>
+   <table class="stack">
+    <thead><tr><th>Column</th><th>Required</th><th>Also recognised as</th></tr></thead>
+    <tbody id="colRows"></tbody>
+   </table>
+   <p class="note">If a row is missing a required field, it is not dropped. It is marked <code>status: "incomplete"</code>, and Gate 1 reports it.</p>
+  </div>
+  <div>
+   <h3>Output for one row: requirements.json</h3>
+   <button class="copy" data-copy="json" type="button">Copy JSON</button>
+   <pre id="json">{
+  "id": "REQ-001",
+  "title": "Account lockout",
+  "role": "registered user",
+  "goal": "be locked out after repeated failed logins",
+  "benefit": "my account is protected from guessing",
+  "acceptance_criteria": [
+    "Given 3 failed logins within 10 minutes, when I try again, then the account is locked for 15 minutes",
+    "Given a locked account, when 15 minutes pass, then I can log in again"
+  ],
+  "business_rules": ["Lockout counter resets after a successful login"],
+  "priority": "High",
+  "status": "complete",
+  "source": {"file": "stories.xlsx", "sheet": "Backlog", "row": 2},
+  "adapter_notes": ["Column 'Description' mapped to 'goal'"]
+}</pre>
+   <p class="note">Sample story, for illustration only.</p>
+  </div>
+ </div>
+</div></section>
+
+<section class="band" id="rag" style="padding-top:0"><div class="wrap">
+ <h2>RAG pipeline: one knowledge base for search, design and judging</h2>
+ <p class="dek">Every source is split into chunks, turned into vectors, and stored in Qdrant with metadata such as source, page, version and story ID. A search combines <b>meaning</b> (dense vectors) with <b>exact keywords</b> (sparse BM25 vectors), so a search for "lockout" finds stories that say "account blocked", and also German stories that say "Kontosperre". The requirements can be in <b>English, German or both</b>. The same embedding models are used on your PC and in the cloud, so the index is compatible everywhere.</p>
+ <figure>
+  <div class="scroll"><svg id="ragsvg" viewBox="0 0 1200 500" role="img" aria-label="RAG pipeline: four sources are loaded, versions are compared, text is chunked, embedded and stored in Qdrant; hybrid search serves the GUI search page, the test design agent, the quality judge and the tool selection agent; a new requirements version starts an impact analysis that marks tests suspect, re-runs changed stories and produces a change report for your approval."></svg></div>
+  <figcaption>Top row: ingestion, run on every upload in the GUI and by rag-index.yml whenever knowledge/ changes in the repo. Bottom right: hybrid search and the four consumers. Bottom left: what happens when a requirements PDF comes in as a new version.</figcaption>
+ </figure>
+ <table class="stack" style="margin-top:22px">
+  <thead><tr><th>Qdrant collection</th><th>Contents</th><th>Used by</th><th>Updated when</th></tr></thead>
+  <tbody id="collRows"></tbody>
+ </table>
+ <h3>Settings (aiqa.yaml)</h3>
+ <table class="stack">
+  <thead><tr><th>Setting</th><th>Default</th><th>Why</th></tr></thead>
+  <tbody id="ragRows"></tbody>
+ </table>
+ <h3>Testing the RAG pipeline</h3>
+ <p class="dek">A golden set of about 30 search queries (English, German, and cross-language, such as a German query for an English story), each with the stories it must find, runs in CI. It reports <b>recall@5</b> (how many expected stories appear in the top 5) and <b>MRR</b> (how high the first right answer ranks). The judge's grounding check gives the share of expected results backed by a source passage. A drop below the thresholds in aiqa.yaml fails the build, like a regression test.</p>
+</div></section>
+
+<section class="band" id="versions" style="padding-top:0"><div class="wrap">
+ <h2>When a new version of the requirements PDF arrives</h2>
+ <p class="dek">This is ISTQB <b>maintenance testing with impact analysis</b> (FL v4.0, ch. 2.3), using the traceability matrix (ch. 1.4) to find the affected tests and regression testing (ch. 2.2) to re-check them.</p>
+ <table class="stack">
+  <thead><tr><th>Step</th><th>What happens</th></tr></thead>
+  <tbody id="verRows"></tbody>
+ </table>
+</div></section>
+
+<section class="band" id="tools" style="padding-top:0"><div class="wrap">
+ <h2>Tool selection agent: efficiency, measured</h2>
+ <p class="dek">For each group of interchangeable tools, the agent runs the same task on the same sample project, 3 times per tool, and takes the median. Each dimension is converted to a 0–100 score and combined with these default weights, which can be changed in <code>aiqa.yaml</code>:</p>
+ <div class="weights" id="weights"></div>
+ <table class="stack" style="margin-top:18px">
+  <thead><tr><th>Tool group</th><th>Benchmarked locally</th><th>Left out (needs an account or token)</th><th>Quality measured as</th></tr></thead>
+  <tbody id="toolRows"></tbody>
+ </table>
+ <p class="note">The quality benchmark uses a sample project with deliberately planted defects, so "defects found" is counted, not estimated. If a tool fails to install or run, the report says so and gives it no score.</p>
+</div></section>
+
+<section class="band" id="report" style="padding-top:0"><div class="wrap">
+ <h2>Test design completion report</h2>
+ <p class="dek">Based on the ISTQB test completion report (FL v4.0, ch. 5.3), adapted to a toolkit that <b>designs</b> tests but doesn't run them. So there are no pass/fail results and no release verdict, only <b>"ready for test execution: yes or no"</b>. Every number and table is built by code; the LLM writes only the summary and the wording of the risks and lessons, labelled as AI-generated and reviewed at sign-off.</p>
+ <table class="stack">
+  <thead><tr><th>Section</th><th>Contents</th><th>Source</th></tr></thead>
+  <tbody id="reportRows"></tbody>
+ </table>
+</div></section>
+
+<section class="band" id="human" style="padding-top:0"><div class="wrap">
+ <h2>Where a person decides</h2>
+ <table class="stack">
+  <thead><tr><th>Point</th><th>What you see</th><th>What you can do</th><th>Recorded</th></tr></thead>
+  <tbody id="humanRows"></tbody>
+ </table>
+</div></section>
+
+<section class="band" id="gui" style="padding-top:0"><div class="wrap">
+ <h2>The Streamlit GUI, nine pages</h2>
+ <div class="screens" id="screens"></div>
+</div></section>
+
+<section class="band" id="where" style="padding-top:0"><div class="wrap">
+ <h2>Where each part runs</h2>
+ <p class="dek">Your PC has 4 GB of RAM and no GPU, which is enough for writing code, unit tests and the GUI with the mock LLM, but not for Docker, 7B models or the benchmark sandbox. Those run on GitHub's free infrastructure for public repositories.</p>
+ <figure>
+  <div class="scroll"><svg id="deploy" viewBox="0 0 1200 430" role="img" aria-label="Three places: your PC for code, unit tests and the GUI with the mock LLM; GitHub Actions for CI, the full pipeline with Ollama and the benchmarks; GitHub Codespaces for the full Docker environment in a browser."></svg></div>
+  <figcaption>A push from your PC starts the CI workflows. The GUI's Tool benchmark page starts benchmark.yml with a GitHub token for your own repository and shows the results when they are ready. Codespaces opens the same repository, with Docker, in your browser.</figcaption>
+ </figure>
+ <table class="stack" style="margin-top:22px">
+  <thead><tr><th>Profile</th><th>Includes</th><th class="num">Estimated RAM</th><th>Runs on</th></tr></thead>
+  <tbody id="profileRows"></tbody>
+ </table>
+ <p class="note">RAM figures are estimates, to be replaced with measured values after the first benchmark runs.</p>
+</div></section>
+
+<section class="band" id="devops" style="padding-top:0"><div class="wrap">
+ <h2>DevOps: the same run without the GUI</h2>
+ <p class="dek">Three workflows. <code>ci.yml</code> runs on every push with the mock LLM and tests the toolkit's own code (below). <code>qa-pipeline.yml</code> runs the full pipeline with the CLI (<code>aiqa run stories.xlsx</code>) and a real Ollama model on CPU when stories change in a PR; there, human decisions become PR approvals and labels. <code>benchmark.yml</code> runs one tool group per job, started from the GUI or weekly.</p>
+ <div class="chain" id="chain"></div>
+</div></section>
+
+<section class="band" id="repo" style="padding-top:0"><div class="wrap">
+ <h2>Proposed repository layout</h2>
+ <button class="copy" data-copy="tree" type="button">Copy tree</button>
+ <pre id="tree">ai-qa-toolkit/
+├── samples/
+│   ├── requirements_v1.pdf   # example free-text requirements
+│   ├── requirements_v2.pdf   # changed version, for impact demo
+│   └── template.xlsx         # optional Excel input
+├── knowledge/                # RAG sources, versioned in git
+│   ├── domain/   tests/   defects/   tools/
+├── src/aiqa/
+│   ├── adapters/             # pdf.py, excel.py → requirements.json
+│   ├── rag/                  # ingest, chunk, embed, qdrant, search
+│   ├── impact/               # version diff + impact analysis
+│   ├── agents/               # the 6 agents
+│   │   ├── orchestrator.py   review.py   rewrite.py
+│   │   └── test_design.py    judge.py    tool_selection.py
+│   ├── report/               # completion report builder (code)
+│   ├── tools/                # functions agents may call
+│   ├── gates.py              # Gate 1 / Gate 2, fixed rules
+│   ├── llm/                  # gateway: ollama, mock, openai*, anthropic*
+│   ├── bench/                # sandbox runners + seeded-defect project
+│   ├── schemas.py            # Pydantic models for every JSON
+│   ├── prompts/              # versioned prompt templates
+│   └── cli.py                # aiqa run | index | search | impact | bench
+├── gui/app.py                # Streamlit (pages: upload … sign-off)
+├── tests/                    # unit, integration, system, golden
+├── .github/workflows/        # ci, qa-pipeline, rag-index, benchmark, release
+├── .devcontainer/            # GitHub Codespaces setup
+├── Dockerfile
+├── docker-compose.yml        # gui + ollama + qdrant + sandbox
+├── aiqa.yaml                 # provider, weights, thresholds
+└── README.md                 # * optional, only with a key</pre>
+</div></section>
+
+<script>
+{
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+/* ---------- diagram ---------- */
+const lanes=[[0,115,'People & entry','GUI or CI',''],[115,75,'Orchestrator','agent 0','alt'],[190,230,'Pipeline steps','5 agents, 2 code, 2 gates',''],[420,120,'Models & tools','free, no paid accounts','alt'],[540,110,'Outputs','published files','']];
+const box=(x,y,w,h,t,s,k)=>`<rect class="box ${k||''}" x="${x}" y="${y}" width="${w}" height="${h}"/><text class="t1" x="${x+w/2}" y="${y+h/2-3}" text-anchor="middle">${esc(t)}</text><text class="t2" x="${x+w/2}" y="${y+h/2+13}" text-anchor="middle">${esc(s)}</text>`;
+const person=(x,y)=>`<circle class="hu" cx="${x}" cy="${y}" r="11"/><circle cx="${x}" cy="${y-3.5}" r="3" fill="#fff"/><path d="M${x-5.5} ${y+6}Q${x} ${y-2} ${x+5.5} ${y+6}Z" fill="#fff"/>`;
+let h=`<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>`;
+h+=lanes.map(([y,hh,a,b,c])=>`<rect class="lane ${c}" x="0" y="${y}" width="1250" height="${hh}"/><line x1="0" x2="1250" y1="${y}" y2="${y}" stroke="currentColor" stroke-opacity=".25"/><text class="tl" x="12" y="${y+hh/2-3}">${esc(a)}</text><text class="tlab" x="12" y="${y+hh/2+13}">${esc(b)}</text>`).join('');
+h+=`<line x1="120" x2="120" y1="0" y2="650" stroke="currentColor" stroke-opacity=".25"/>`;
+/* LLM dashed links + gateway + sandbox */
+h+=['M200 281V440','M340 281V440','M520 396V440','M640 281V440','M800 281V440'].map(d=>`<path class="dash" d="${d}"/>`).join('');
+h+=`<rect class="box gw" x="130" y="440" width="430" height="44"/><text class="t1" x="345" y="459" text-anchor="middle">LLM gateway</text><text class="t2" x="345" y="475" text-anchor="middle">Mock (PC) · Ollama (cloud) · OpenAI / Claude with a key</text>`;
+h+=`<rect class="box gw" x="580" y="440" width="310" height="44"/><text class="t1" x="735" y="459" text-anchor="middle">RAG · Qdrant</text><text class="t2" x="735" y="475" text-anchor="middle">hybrid search · 4 collections · versioned</text><path class="ln" d="M580 462H564" marker-end="url(#ah)"/>`;
+h+=`<rect class="box" x="930" y="432" width="300" height="92"/><text class="t1" x="1080" y="452" text-anchor="middle">Benchmark sandbox (Docker, in the cloud)</text>`+
+ ['Jenkins · GitLab Runner · GH Actions via API','pytest · Robot · Playwright · Selenium · Cypress','ruff · pylint · SonarQube CE · Ollama models'].map((t,i)=>`<text class="t2" x="1080" y="${471+i*16}" text-anchor="middle">${esc(t)}</text>`).join('');
+/* orchestrator bar */
+h+=`<rect class="box orc" x="130" y="132" width="1100" height="42"/><text class="t1" x="680" y="150" text-anchor="middle">Orchestrator agent</text><text class="t2" x="680" y="166" text-anchor="middle">plans the run · routes JSON between agents · handles retries · cannot skip a gate or approve its own work</text>`;
+/* lane 1 */
+h+=box(130,28,140,60,'Upload PDF / Excel','confirm stories');
+h+=box(290,28,140,60,'CI run','GitHub Actions, CLI');
+h+=box(450,28,140,60,'Gate 1 review','accept · edit · override');
+h+=box(610,28,140,60,'Search','keyword → stories');
+h+=box(770,28,140,60,'Run monitor','log · time · tokens');
+h+=box(930,28,140,60,'Gate 2 review','keep · edit · reject');
+h+=box(1090,28,140,60,'Sign off','report + tool choice');
+/* lane 3 agents */
+h+=box(130,215,140,66,'Input adapters','PDF · Excel → JSON');
+h+=box(290,215,140,66,'Review','ISTQB static review','ai');
+h+=box(610,215,140,66,'Test design','picks the technique','ai');
+h+=box(770,215,140,66,'Quality judge','correctness, gaps','ai');
+h+=box(1090,215,140,66,'Report builder','code + AI summary');
+h+=box(450,331,140,65,'Rewrite','Given/When/Then','ai');
+h+=box(1090,335,140,60,'Tool selection','benchmark & rank','ai');
+/* gates */
+h+=[[520,'Gate 1','score ≥ 70'],[1000,'Gate 2','judge ≥ 4/5']].map(([cx,t,s])=>`<polygon class="gate" points="${cx},218 ${cx+52},248 ${cx},278 ${cx-52},248"/><text class="t1" x="${cx}" y="246" text-anchor="middle">${t}</text><text class="t2" x="${cx}" y="261" text-anchor="middle">${esc(s)}</text>`).join('');
+/* human dotted links */
+h+=['M520 88V218','M1000 88V218','M1160 88V215'].map(d=>`<path class="hl" d="${d}"/>`).join('');
+/* outputs */
+const outs=[[130,'requirements.json','validated stories'],[290,'Review report','findings, severity'],[610,'Test cases','CSV · XLSX · JSON'],[770,'Traceability','REQ → TC matrix'],[930,'Tool ranking','scores, evidence'],[1090,'Completion report','HTML · XLSX']];
+h+=`<path class="ln" d="M1230 248H1242V550H200"/>`;
+h+=outs.map(([x])=>`<path class="ln" d="M${x+70} 550V570" marker-end="url(#ah)"/>`).join('');
+h+=outs.map(([x,t,s])=>box(x,574,140,56,t,s)).join('');
+/* arrows */
+h+=['M200 88V128','M360 88V128','M200 174V211','M840 132V92',
+ 'M270 248H286','M430 248H464','M572 248H606','M750 248H766','M910 248H944','M1052 248H1086',
+ 'M520 278V327','M450 365H360V285','M1000 278V305H680V285','M1160 335V285','M1160 395V428'].map(d=>`<path class="ln" d="${d}" marker-end="url(#ah)"/>`).join('');
+const labels=[[208,110,'start','tlab','start'],[368,110,'start','tlab','start'],[848,112,'events','tlab','start'],[589,240,'pass','tlab','middle'],[1069,240,'pass','tlab','middle'],
+ [528,308,'fail','tr','start'],[405,358,'re-review','tlab','middle'],[840,320,'retry ≤ 2','tr','middle'],[1168,312,'ranking','tlab','start'],[1168,416,'run ×3','tlab','start'],[150,538,'published by the report builder','tlab','start']];
+h+=labels.map(([x,y,t,c,a])=>`<text class="${c}" x="${x}" y="${y}" text-anchor="${a}">${esc(t)}</text>`).join('');
+h+=person(130,28)+person(450,28)+person(930,28)+person(1090,28);
+document.getElementById('flow').innerHTML=h;
+
+/* ---------- tables ---------- */
+const fill=(id,rows)=>{document.getElementById(id).innerHTML=rows.map(r=>`<tr>${r.map(c=>`<td>${esc(c)}</td>`).join('')}</tr>`).join('')};
+fill('agentRows',[
+ ['0 · Orchestrator','Run request → run plan, final state','dispatch(agent), retry(step), read_state','Test management: planning, monitoring and control (ch. 5)','Cannot pass a gate itself; max 40 steps per run'],
+ ['1 · Review','Stories → findings + testability score','checklist_review, check_consistency','Static testing, checklist-based review (ch. 3)','Score must cite the finding that lowered it'],
+ ['2 · Rewrite','Failed stories → proposed Given/When/Then + questions','rewrite_story, ask_author','Shift left, early defect removal (ch. 2.1, 3.1)','Only proposes; never edits your requirement'],
+ ['3 · Test design','Approved stories → test cases with technique and reason','analyse_story, retrieve_domain_rules, retrieve_similar_tests, gen_ep, gen_bva, gen_decision_table, gen_state_transition, gen_atdd, check_coverage','Black-box techniques (ch. 4.2), ATDD (ch. 4.5)','Max 6 generation calls per story; reason for each technique recorded'],
+ ['4 · Quality judge','Test cases → scores + feedback','validate_schema, score_case, find_duplicates, find_gaps, check_grounding','Reviewing testware; the test oracle problem','Uses a different prompt and temperature 0; an expected result with no supporting source passage is flagged'],
+ ['5 · Tool selection','Tool group → ranking with evidence','run_benchmark, measure, normalise, rank, retrieve_tool_docs','Tool selection and pilot project (ch. 6.2)','Same task, same hardware, 3 runs; failed tool = no score. Speed, cost and quality come only from measured runs; docs only explain results and feed the effort score, and every value is labelled measured or from documentation']]);
+fill('profileRows',[
+ ['laptop (your PC default)','Python venv, Streamlit GUI, mock LLM, unit tests, Qdrant local mode + small embedding model; optional Ollama app with Qwen 2.5 1.5B','~1.5–2 GB','Your PC, no Docker'],
+ ['light','One tool group per job, one small Ollama model, no SonarQube','~8 GB','GitHub Actions'],
+ ['standard','One tool group at a time, all its candidate tools, Ollama 7B models','~16 GB','GitHub Actions, Codespaces (4-core)'],
+ ['full','All four tool groups in one run','~32 GB','A larger machine, if you get one later']]);
+{
+ const D=document.getElementById('deploy');
+ const P=[[20,'Your PC','Windows 11 · 4 GB RAM · no GPU',[['VS Code + Git','write code, push'],['Streamlit GUI','mock LLM by default'],['pytest + pre-commit','unit tests, lint'],['Ollama app (optional)','Qwen 2.5 1.5B, slow']]],
+  [430,'GitHub (free, public repo)','your existing account',[['Repository','code, samples, workflows'],['ci.yml','every push · mock LLM'],['qa-pipeline.yml','stories in a PR · Ollama 7B on CPU'],['benchmark.yml','one tool group per job · manual, weekly']]],
+  [840,'GitHub Codespaces','4 CPU · 16 GB · free monthly hours',[['.devcontainer','Python + Docker-in-Docker'],['docker compose up','GUI + Ollama 7B'],['Benchmark sandbox','standard profile'],['Browser access','GUI on a forwarded port']]]];
+ let g=`<defs><marker id="ah2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>`;
+ g+=P.map(([x,t,s,items],k)=>`<rect class="lane alt" x="${x}" y="20" width="340" height="395" stroke="currentColor" stroke-opacity=".35"/><text class="t1" x="${x+20}" y="48" style="font-size:15px">${esc(t)}</text><text class="t2" x="${x+20}" y="68">${esc(s)}</text>`+
+  items.map(([a,b],i)=>`<rect class="box ${k===0&&i===1?'':''}" x="${x+20}" y="${90+i*80}" width="300" height="56"/><text class="t1" x="${x+170}" y="${114+i*80}" text-anchor="middle">${esc(a)}</text><text class="t2" x="${x+170}" y="${131+i*80}" text-anchor="middle">${esc(b)}</text>`).join('')).join('');
+ g+=`<path class="ln" d="M340 118H446" marker-end="url(#ah2)"/><text class="tlab" x="393" y="110" text-anchor="middle">git push</text>`;
+ g+=`<path class="ln" d="M340 198H395V358H446" marker-start="url(#ah2)" marker-end="url(#ah2)"/><text class="tlab" transform="translate(386 280) rotate(-90)" text-anchor="middle">start · results</text>`;
+ g+=`<path class="ln" d="M750 118H856" marker-end="url(#ah2)"/><text class="tlab" x="803" y="110" text-anchor="middle">open in browser</text>`;
+ g+=`<path class="ln" d="M600 146V166" marker-end="url(#ah2)"/><text class="tlab" x="608" y="160">push triggers</text>`;
+ D.innerHTML=g;
+}
+fill('collRows',[
+ ['requirements','Confirmed stories of every PDF/Excel version, chunked per story','GUI search, test design, judge','A new requirements version is confirmed'],
+ ['domain_docs','Specs, business rules, glossary, regulations (PDF, Word, Markdown)','Test design, judge','Files change in knowledge/domain or are uploaded'],
+ ['test_history','Approved test cases and past defect reports (XLSX, CSV, JSON)','Test design (examples, risky areas), judge (duplicates)','After each sign off, and on upload'],
+ ['tool_knowledge','Tool documentation and earlier benchmark results','Tool selection agent','Files change in knowledge/tools, after each benchmark']]);
+fill('ragRows',[
+ ['Dense embeddings','paraphrase-multilingual-MiniLM-L12-v2 via fastembed','English and German (50+ languages) in one vector space, so a German query finds English stories and the other way round. About 220 MB, CPU only, no PyTorch, fits on your PC'],
+ ['Sparse embeddings','BM25 via fastembed, one index per language (English and German stemming)','Exact keyword matches for IDs, names and numbers; German stemming matches Sperre with Sperren, and compound words are split'],
+ ['Language detection','Each story and chunk gets a lang field (en / de) at ingestion','Selects the right BM25 index and lets you filter search results by language'],
+ ['Output language','auto: test cases are written in the language of their story','Can be set to en or de to translate everything into one language'],
+ ['Chunking','One chunk per story; documents by section, ~400 tokens, 15% overlap','A search hit maps back to one story or section'],
+ ['Retrieval','Top 5 per query, metadata filters (version, source, story)','Small prompts, which matters for small local models'],
+ ['Qdrant mode','local (folder) on your PC; server (Docker) in Codespaces and CI','Same code and API, one setting'],
+ ['Story matching','Same ID, or similarity ≥ 0.85 plus title check','Free-text PDFs have no IDs, so stories are matched by content']]);
+fill('verRows',[
+ ['1 · Detect','The uploaded file has a new hash. It is stored as version N+1; version N stays available.'],
+ ['2 · Extract','The PDF adapter extracts the stories, and you confirm them, as for the first version.'],
+ ['3 · Match','Each new story is matched with an old one, by ID or by content similarity. Stories without a match are added or deleted.'],
+ ['4 · Classify','Matched stories are unchanged, editorial (wording only) or changed (meaning differs). The rewrite agent\'s LLM decides editorial vs changed, and you can correct it.'],
+ ['5 · Re-index','Only added and changed stories are embedded again; deleted ones are removed from the current index but kept in history.'],
+ ['6 · Impact','The traceability matrix finds every test case linked to a changed story (marked suspect) or a deleted story (marked obsolete).'],
+ ['7 · Re-run','The orchestrator runs review, test design and judge only for added and changed stories. Unchanged stories keep their approved tests.'],
+ ['8 · Approve','The change report shows what changed and which tests were affected or regenerated. You approve it at the Change report step.']]);
+{
+ const R=document.getElementById('ragsvg');
+ const B=(x,y,w,h,t,s2,k)=>`<rect class="box ${k||''}" x="${x}" y="${y}" width="${w}" height="${h}"/><text class="t1" x="${x+w/2}" y="${y+h/2-3}" text-anchor="middle">${esc(t)}</text><text class="t2" x="${x+w/2}" y="${y+h/2+13}" text-anchor="middle">${esc(s2)}</text>`;
+ const A=d=>`<path class="ln" d="${d}" marker-end="url(#ah3)"/>`;
+ let g=`<defs><marker id="ah3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>`;
+ g+=[[20,'Sources'],[260,'Ingest'],[1020,'Store'],[1020,'Retrieve & use'],[260,'New version']].map(([x,t],i)=>`<text class="tl" x="${x}" y="${i<3?24:(i===3?268:228)}">${t}</text>`).join('');
+ const src=[['Requirements','PDF versions · Excel'],['Domain documents','PDF · Word · Markdown'],['Tests & defects','XLSX · CSV · JSON'],['Tool knowledge','docs · benchmarks']];
+ g+=src.map(([t,s2],i)=>B(20,40+i*66,200,52,t,s2)).join('');
+ g+=src.map((_,i)=>`<path class="ln" d="M220 ${66+i*66}H240"/>`).join('')+`<path class="ln" d="M240 66V264"/>`+A('M240 150H256');
+ g+=B(260,122,160,56,'Load & extract','pdfplumber + LLM helper')+B(450,122,160,56,'Version diff','match · classify')+B(640,122,160,56,'Chunk + metadata','source · page · version')+B(830,122,160,56,'Embed','multilingual + BM25');
+ g+=`<rect class="box" x="1020" y="100" width="160" height="100" rx="8"/><text class="t1" x="1100" y="138" text-anchor="middle">Qdrant</text><text class="t2" x="1100" y="155" text-anchor="middle">4 collections</text><text class="t2" x="1100" y="171" text-anchor="middle">local or server</text>`;
+ g+=A('M420 150H446')+A('M610 150H636')+A('M800 150H826')+A('M990 150H1016');
+  g+=B(1020,280,160,56,'Hybrid search','dense + keyword, filters','ai')+A('M1100 200V276');
+ g+=`<path class="ln" d="M1100 336V395H530"/>`+[530,720,910,1100].map(x=>A(`M${x} 395V416`)).join('');
+ g+=B(450,420,160,56,'GUI search page','keyword → stories')+B(640,420,160,56,'Test design agent','rules, similar tests','ai')+B(830,420,160,56,'Quality judge','grounding check','ai')+B(1020,420,160,56,'Tool selection','tool docs, history','ai');
+ g+=B(450,240,160,56,'Impact analysis','traceability matrix')+A('M530 178V236');
+ g+=B(260,240,160,56,'Mark tests','suspect · obsolete')+A('M450 268H424');
+ g+=B(260,330,160,56,'Re-run changed','orchestrator')+A('M340 296V326');
+ g+=B(260,420,160,56,'Change report','you approve')+A('M340 386V416');
+ g+=`<circle class="hu" cx="260" cy="420" r="11"/><circle cx="260" cy="416.5" r="3" fill="#fff"/><path d="M254.5 426Q260 418 265.5 426Z" fill="#fff"/>`;
+ g+=`<text class="tlab" x="538" y="210">requirements only</text>`;
+ R.innerHTML=g;
+}
+fill('codeRows',[
+ ['Input adapters','PDF: text and table extraction, section splitting, page references. Excel: synonym table for columns. Both: IDs, schema validation','PDF: extract the stories from each free-text section. Excel: map an unknown column','The steps are known in advance; an agent would add cost and risk invented fields in the test basis'],
+ ['Report builder','Counts, tables, traceability matrix, HTML and XLSX export','Write the summary paragraph and the wording of risks and lessons','Numbers must be exact and repeatable; only the wording benefits from an LLM']]);
+fill('reportRows',[
+ ['1 · Summary','Scope (file, number of stories), date, model, who signed off, ready for test execution: yes/no','Code; summary paragraph by LLM'],
+ ['2 · Requirements quality','Stories reviewed, Gate 1 pass/fail, findings by type and severity, rewrites accepted, overrides with reasons','Review and rewrite agents'],
+ ['3 · Test design','Test cases per story and per technique, and why each technique was chosen','Test design agent'],
+ ['4 · Coverage and traceability','Requirement-to-test-case matrix; any story without tests is listed','Code'],
+ ['5 · Quality of generated tests','Gate 2 results, judge scores, cases kept, edited or rejected, retries','Judge agent, your decisions'],
+ ['6 · Tool selection','Ranking with scores and evidence, if a benchmark was run','Tool selection agent'],
+ ['7a · Changes since last version','Added, changed and deleted stories, suspect and obsolete test cases, and re-run results','Impact analysis'],
+ ['7 · Deviations and impediments','Failed runs, tools that could not be benchmarked, incomplete Excel rows','Code'],
+ ['8 · Remaining risks','Stories passed only by override, low-scoring areas, AI limitations','Code; wording by LLM'],
+ ['9 · AI usage and audit trail','Model and prompt versions, tokens, time, every human decision','Code'],
+ ['10 · Testware produced','Links to test cases (XLSX, CSV, JSON), matrix and review report','Code'],
+ ['11 · Lessons learned','Recurring requirement problems, techniques that needed retries','Code; wording by LLM']]);
+fill('colRows',[
+ ['Title','Yes','Name, Summary, Story'],
+ ['As a (role)','Yes','Role, Persona, User'],
+ ['I want (goal)','Yes','Description, Requirement, Goal'],
+ ['So that (benefit)','No','Benefit, Value, Reason'],
+ ['Acceptance criteria','Yes','AC, Criteria, Conditions of satisfaction'],
+ ['Business rules / notes','No','Rules, Notes, Constraints'],
+ ['Priority','No','Prio, Importance, MoSCoW'],
+ ['Story ID','No','ID, Key, Ticket (generated if empty)']]);
+fill('toolRows',[
+ ['CI/CD platforms','Jenkins (Docker), GitLab Runner (local exec); GitHub Actions is triggered on your public repo and timed through the GitHub API, not run in Docker','GitLab.com hosted CI, Azure Pipelines','Pipeline success rate on the sample project, clarity of failure output'],
+ ['LLM models','Ollama models compared with each other, e.g. Llama 3.1 8B, Qwen 2.5 7B, Mistral 7B','OpenAI, Anthropic Claude','Judge score, % valid JSON, planted requirement issues found'],
+ ['Test automation','pytest vs Robot Framework; Playwright vs Selenium vs Cypress','Hosted cloud grids','Mutation score, planted UI defects found, flaky-test rate'],
+ ['Static analysis','ruff, pylint, SonarQube Community (Docker)','SonarCloud','Planted code issues found vs false positives']]);
+fill('humanRows',[
+ ['Upload','Stories extracted from the PDF next to the source page, or the Excel column mapping','Confirm, merge, split or correct stories before the run starts','Confirmed stories, stored in requirements.json'],
+ ['Change report','For a new PDF version: added, changed and deleted stories, and the test cases they affect','Approve the impact analysis, or mark a change as editorial so its tests stay valid','Version, decision and reason'],
+ ['Gate 1 review','Each failed story, its findings and the rewrite agent\'s proposal side by side','Accept the rewrite, edit it, or override the gate with a reason','Decision, reason, user, time'],
+ ['Gate 2 review','Generated test cases grouped by story and technique, with judge scores','Keep, edit or reject each case; request another round','Per-case verdict, used to improve prompts'],
+ ['Sign off','Completion report, traceability matrix, tool ranking and the AI-written summary','Approve "ready for test execution" and the tool choice, edit the summary, or send back','Approval stored in the report; in CI, a PR approval']]);
+document.getElementById('weights').innerHTML=[['Quality',40],['Speed',25],['Cost',20],['Effort',15]].map(([a,v])=>`<div class="w"><span>${a}</span><i style="width:${v*2.5}%"></i><b>${v}%</b></div>`).join('');
+document.getElementById('screens').innerHTML=[
+ ['1 · Upload','Drop a requirements PDF (or Excel), check the extracted stories beside their source, edit or exclude, confirm.'],
+ ['2 · Search','Keyword or question in English or German; results with page, version, language and highlighted words.'],
+ ['3 · Knowledge base','Upload domain documents, tests, defects, tool docs to knowledge/private; re-index changed files.'],
+ ['4 · Run monitor','Live agent log (agent, tool, reason, time, tokens) and the decision audit trail.'],
+ ['5 · Change report','For a new PDF version: added, changed, editorial, deleted stories; suspect and obsolete tests; approve.'],
+ ['6 · Gate 1 review','Failed stories with findings, proposed rewrites and questions. Accept, edit, override with reason, or exclude.'],
+ ['7 · Gate 2 review','Editable table of test cases with technique, reason and judge score; keep, edit, reject, or request a new round.'],
+ ['8 · Tool benchmark','Start the benchmark on GitHub Actions (or locally), load results, bar chart, attach to the report.'],
+ ['9 · Sign off','Metrics, editable AI summary, traceability, downloads, approve or send back to Gate 1 / Gate 2.']].map(([a,b])=>`<p><b>${esc(a)}</b>${esc(b)}</p>`).join('');
+document.getElementById('chain').innerHTML=[['Commit','pre-commit hooks'],['Lint & types','ruff, mypy'],['Unit tests','pytest + mock LLM'],['Coverage gate','≥ 80%','g'],['System test','sample Excel end to end'],['Docker build','gui + ollama images'],['Release','image to GHCR on tag']].map(([a,b,g])=>`<div class="${g||''}"><b>${esc(a)}</b><small>${esc(b)}</small></div>`).join('');
+
+for(const b of document.querySelectorAll('.copy'))b.addEventListener('click',async()=>{try{await navigator.clipboard.writeText(document.getElementById(b.dataset.copy).textContent);b.textContent='Copied'}catch(_){b.textContent='Select the text to copy'}});
+}
+</script>
+</body>
+</html>

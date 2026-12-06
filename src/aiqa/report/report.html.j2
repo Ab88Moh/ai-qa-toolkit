@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ r.title }} · {{ r.run_id }}</title>
+<style>
+:root{color-scheme:light dark;--ink:light-dark(#121212,#e8edf0);--bg:light-dark(#fff,#10191e);--mute:light-dark(#555b60,#9aa8b0);--rule:light-dark(#c9d3d8,#2b3b44);--red:light-dark(#e3120b,#ff5a4f);--ok:light-dark(#2e6f8e,#7fb6d1)}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 system-ui,sans-serif}
+main{max-width:1100px;margin:0 auto;padding:32px 20px}
+h1{font:600 34px/1.1 Georgia,serif;margin:8px 0}h2{font:600 22px/1.2 Georgia,serif;border-top:1px solid var(--ink);padding-top:14px;margin-top:34px}
+.tag{display:inline-block;background:var(--red);color:#fff;font-weight:600;font-size:12px;padding:3px 8px}
+.ai{border-left:3px solid var(--ok);padding:4px 12px;margin:12px 0}.ai small{color:var(--mute)}
+.kpi{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:18px 0}.kpi div{border-top:2px solid var(--ink);padding-top:6px}.kpi b{display:block;font-size:26px}
+table{border-collapse:collapse;width:100%;font-size:13px}th{text-align:left;border-bottom:1.5px solid var(--ink);padding:6px 8px 6px 0}td{border-bottom:1px solid var(--rule);padding:6px 8px 6px 0;vertical-align:top}
+.warn{color:var(--red);font-weight:600}.mute{color:var(--mute)}
+</style></head><body><main>
+<span class="tag">{{ r.status }}</span>
+<h1>{{ r.title }}</h1>
+<p class="mute">Run {{ r.run_id }} · {{ r.created }} · source {{ r.metrics.source }} v{{ r.metrics.version }}{% if r.signed_off_by %} · signed off by {{ r.signed_off_by }}{% endif %}</p>
+
+<h2>1 · Summary</h2>
+<div class="ai"><p>{{ r.summary.text }}</p><small>{% if r.summary.edited_by_person %}AI-generated, edited by a person{% else %}AI-generated ({{ r.summary.model }}), reviewed at sign-off{% endif %}</small></div>
+<div class="kpi">
+<div><b>{{ 'Yes' if r.metrics.ready else 'No' }}</b>ready for test execution</div>
+<div><b>{{ r.metrics.approved }} / {{ r.metrics.stories }}</b>stories approved</div>
+<div><b>{{ r.metrics.cases_kept }}</b>test cases kept</div>
+<div><b>{{ '%.0f' % (r.metrics.coverage * 100) }}%</b>approved stories covered</div>
+<div><b>{{ r.metrics.judge_avg }}</b>average judge score / 5</div>
+</div>
+
+<h2>2 · Requirements quality (static testing)</h2>
+<p>Gate 1 passed: {{ r.metrics.gate1_passed }} · overrides: {{ r.metrics.overrides }} · rewrites accepted: {{ r.metrics.rewrites_accepted }}</p>
+<table><tr><th>Story</th><th>Score</th><th>Findings</th></tr>
+{% for rid, q in r.requirements_quality.items() %}<tr><td>{{ rid }} {{ reqs[rid].title if rid in reqs else '' }}</td><td>{{ q.score }}</td><td>{% for f in q.findings %}{{ f.severity }} · {{ f.type }}: {{ f.text }}{% if f.evidence %} <span class="mute">“{{ f.evidence }}”</span>{% endif %}<br>{% endfor %}</td></tr>{% endfor %}
+</table>
+{% if r.overrides %}<p class="warn">Overrides:</p><ul>{% for k, v in r.overrides.items() %}<li>{{ k }}: {{ v }}</li>{% endfor %}</ul>{% endif %}
+
+<h2>3 · Test design</h2>
+<p>{% for t, n in r.metrics.by_technique.items() %}{{ t }}: {{ n }}{% if not loop.last %} · {% endif %}{% endfor %}</p>
+<table><tr><th>Story</th><th>Technique decisions</th></tr>
+{% for rid, why in r.design_rationale.items() %}<tr><td>{{ rid }}</td><td>{% for w in why %}{{ w.tool }}: {{ w.why }}<br>{% endfor %}</td></tr>{% endfor %}</table>
+
+<h2>4 · Coverage and traceability</h2>
+<table><tr><th>Story</th><th>Approved</th><th>Test cases</th><th>Suspect / obsolete</th></tr>
+{% for t in r.traceability %}<tr><td>{{ t.req_id }} {{ t.title }}</td><td>{{ 'override' if t.override else ('yes' if t.approved else 'no') }}</td><td>{{ t.cases|join(', ') or '—' }}</td><td>{{ (t.suspect + t.obsolete)|join(', ') }}</td></tr>{% endfor %}</table>
+
+<h2>5 · Quality of generated tests</h2>
+<p>Kept {{ r.metrics.cases_kept }} · edited {{ r.metrics.cases_edited }} · rejected {{ r.metrics.cases_rejected }} · retries {{ r.metrics.retries }} · ungrounded {{ r.metrics.ungrounded }}</p>
+<table><tr><th>ID</th><th>Technique</th><th>Title</th><th>Expected result</th><th>Judge</th></tr>
+{% for c in cases %}<tr><td>{{ c.id }}</td><td>{{ c.technique }}</td><td>{{ c.title }}</td><td>{{ c.expected_result }}</td><td>{{ c.judge_score }}</td></tr>{% endfor %}</table>
+
+<h2>6 · Tool selection</h2>
+{% if r.tool_selection %}<p>{{ r.tool_selection.explanation }}</p><table><tr><th>Tool</th><th>Total</th><th>Quality</th><th>Speed</th><th>Cost</th><th>Effort</th></tr>
+{% for x in r.tool_selection.ranking %}<tr><td>{{ x.tool }}</td><td>{{ '%.0f' % x.total }}</td><td>{{ '%.0f' % x.scores.quality }}</td><td>{{ '%.0f' % x.scores.speed }}</td><td>{{ '%.0f' % x.scores.cost }}</td><td>{{ '%.0f' % x.scores.effort }}</td></tr>{% endfor %}</table>
+<p class="mute">All scores measured; documentation used only for explanations.</p>{% else %}<p class="mute">No benchmark in this run.</p>{% endif %}
+
+<h2>7a · Changes since the last version</h2>
+{% if r.changes %}<p>Added {{ r.changes.added|length }} · changed {{ r.changes.changed|length }} · editorial {{ r.changes.editorial|length }} · deleted {{ r.changes.deleted|length }} · suspect tests {{ r.changes.suspect_cases|length }} · obsolete tests {{ r.changes.obsolete_cases|length }}</p>{% else %}<p class="mute">First version.</p>{% endif %}
+
+<h2>7 · Deviations and impediments</h2>
+{% if r.deviations %}<ul>{% for d in r.deviations %}<li>{{ d }}</li>{% endfor %}</ul>{% else %}<p class="mute">None.</p>{% endif %}
+
+<h2>8 · Remaining risks</h2><ul>{% for x in r.risks %}<li>{{ x }}</li>{% endfor %}</ul>
+
+<h2>9 · AI usage and audit trail</h2>
+<p class="mute">{{ r.usage }}</p>
+<table><tr><th>Time</th><th>Point</th><th>Target</th><th>Action</th><th>Reason</th><th>User</th></tr>
+{% for d in r.audit %}<tr><td>{{ d.time }}</td><td>{{ d.point }}</td><td>{{ d.target }}</td><td>{{ d.action }}</td><td>{{ d.reason }}</td><td>{{ d.user }}</td></tr>{% endfor %}</table>
+
+<h2>10 · Testware produced</h2><p>test_cases.xlsx · test_cases.csv · test_cases.json · report.json · this report</p>
+<h2>11 · Lessons learned</h2><ul>{% for x in r.lessons %}<li>{{ x }}</li>{% endfor %}</ul>
+</main></body></html>

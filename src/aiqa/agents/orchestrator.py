@@ -1,0 +1,173 @@
+"""Agent 0 · Orchestrator: runs the pipeline step by step.
+
+The orchestrator's LLM chooses the next step, but only from the steps that code allows in the current state
+(`allowed_steps`). Gates are code, and human decision points stop the run until a person acts in the GUI
+(or, in CI, a pull-request approval). The orchestrator cannot pass a gate or approve its own work.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from typing import Any
+
+from .. import gates
+from ..config import Settings
+from ..llm import LLM
+from ..schemas import AgentStep
+from ..state import RunState
+from .judge import JudgeAgent
+from .review import ReviewAgent
+from .rewrite import RewriteAgent
+from .test_design import TestDesignAgent
+
+WAIT = {"confirm_upload", "approve_changes", "gate1_review", "gate2_review", "sign_off"}
+
+
+def allowed_steps(s: RunState, max_retries: int) -> list[str]:
+    """The state machine. Returns automatic steps, or one human wait point."""
+    if not s.confirmed:
+        return ["confirm_upload"]
+    if s.change_report and not s.change_approved:
+        return ["approve_changes"]
+    active = [r.id for r in s.active_reqs()]
+    if any(rid not in s.reviews for rid in active):
+        return ["review"]
+    if s.gate1 is None:
+        return ["gate1"]
+    failed = [rid for rid in s.gate1.failed_ids if rid in active and rid not in s.approved_ids]
+    if any(rid not in s.rewrites for rid in failed):
+        return ["rewrite"]
+    if failed and not s.gate1_decided:
+        return ["gate1_review"]
+    if any(rid not in s.designed_ids for rid in s.approved_ids):
+        return ["design"]
+    if not s.judged:
+        return ["judge"]
+    if s.gate2 is None:
+        return ["gate2"]
+    retry = [rid for rid in s.gate2.failed_ids if s.retries.get(rid, 0) < max_retries]
+    if retry and not s.gate2_decided:
+        return ["design_retry"]
+    if not s.gate2_decided:
+        return ["gate2_review"]
+    if s.report is None:
+        return ["report"]
+    if not s.signed_off:
+        return ["sign_off"]
+    return ["finish"]
+
+
+class Orchestrator:
+    name = "orchestrator"
+
+    def __init__(
+        self, settings: Settings, llm: LLM, store=None, on_step: Callable[[RunState], None] | None = None
+    ):
+        self.s, self.llm, self.store = settings, llm, store
+        self.on_step = on_step or (lambda st: None)
+
+    def _log(self, state: RunState) -> Callable[[AgentStep], None]:
+        return lambda step: state.log.append(step)
+
+    def run(self, state: RunState, max_steps: int | None = None) -> str:
+        """Run automatic steps until a human decision is needed or the run is finished. Returns that point."""
+        for _ in range(max_steps or self.s.agents.max_steps_orchestrator):
+            allowed = allowed_steps(state, self.s.gates.max_retries)
+            if allowed[0] in WAIT or allowed[0] == "finish":
+                state.usage = {
+                    "calls": self.llm.usage.calls,
+                    "tokens": self.llm.usage.tokens,
+                    "seconds": round(self.llm.usage.seconds, 1),
+                    "provider": self.llm.name,
+                    "model": self.llm.model,
+                }
+                self.on_step(state)
+                return allowed[0]
+            d = self.llm.complete_json(
+                "orchestrator.decide", {"state": self._summary(state), "allowed": allowed}, temperature=0.0
+            )
+            action = d.get("action") if d.get("action") in allowed else allowed[0]  # guardrail
+            state.log.append(AgentStep(agent=self.name, action=action, summary=d.get("why", "")))
+            getattr(self, f"_do_{action}")(state)
+            self.on_step(state)
+        raise RuntimeError("orchestrator step limit reached")
+
+    @staticmethod
+    def _summary(s: RunState) -> dict[str, Any]:
+        return {
+            "stories": len(s.active_reqs()),
+            "reviewed": len(s.reviews),
+            "approved": len(s.approved_ids),
+            "designed": len(s.designed_ids),
+            "cases": len(s.cases),
+            "judged": s.judged,
+        }
+
+    # ------------------------------------------------------------------ automatic steps
+    def _do_review(self, s: RunState) -> None:
+        agent = ReviewAgent(self.llm, self.store, self._log(s))
+        for r in s.active_reqs():
+            if r.id not in s.reviews:
+                s.reviews[r.id] = agent.review(r)
+
+    def _do_gate1(self, s: RunState) -> None:
+        s.gate1 = gates.gate1(s.active_reqs(), s.reviews, self.s.gates)
+        s.approved_ids = sorted(set(s.approved_ids) | set(s.gate1.passed_ids))
+        if not s.gate1.failed_ids:
+            s.gate1_decided = True
+
+    def _do_rewrite(self, s: RunState) -> None:
+        agent = RewriteAgent(self.llm, self.store, self._log(s))
+        for rid in s.gate1.failed_ids:  # type: ignore[union-attr]
+            if rid not in s.rewrites and rid not in s.approved_ids:
+                s.rewrites[rid] = agent.rewrite(s.req(rid), s.reviews[rid])
+
+    def _designer(self, s: RunState) -> TestDesignAgent:
+        return TestDesignAgent(
+            self.llm, self.store, self.s.techniques, 6, self._log(s), self.s.agents.output_language
+        )
+
+    def _do_design(self, s: RunState) -> None:
+        agent = self._designer(s)
+        for rid in s.approved_ids:
+            if rid not in s.designed_ids:
+                cases, why = agent.design(s.req(rid), s.cases)
+                s.cases += cases
+                s.design_rationale[rid] = why
+                s.designed_ids.append(rid)
+        s.judged = False
+
+    def _do_judge(self, s: RunState) -> None:
+        agent = JudgeAgent(self.llm, self.store, self._log(s))
+        for rid in s.approved_ids:
+            mine = [
+                c for c in s.cases if c.req_id == rid and c.judge_score is None and c.status == "proposed"
+            ]
+            if mine:
+                agent.judge(s.req(rid), mine)
+        s.judged = True
+
+    def _do_gate2(self, s: RunState) -> None:
+        s.gate2 = gates.gate2([s.req(r) for r in s.approved_ids], s.cases, self.s.gates)
+
+    def _do_design_retry(self, s: RunState) -> None:
+        agent = self._designer(s)
+        for rid in s.gate2.failed_ids:  # type: ignore[union-attr]
+            if s.retries.get(rid, 0) >= self.s.gates.max_retries:
+                continue
+            s.retries[rid] = s.retries.get(rid, 0) + 1
+            old = [c for c in s.cases if c.req_id == rid and c.status == "proposed"]
+            feedback = sorted({n for c in old for n in c.judge_notes})
+            for c in old:
+                if (c.judge_score or 0) < self.s.gates.gate2_min_judge:
+                    c.status = "rejected"
+                    c.judge_notes.append("Replaced in retry.")
+            cases, why = agent.design(s.req(rid), s.cases, feedback=feedback)
+            s.cases += cases
+            s.design_rationale.setdefault(rid, []).extend(why)
+        s.judged, s.gate2 = False, None
+
+    def _do_report(self, s: RunState) -> None:
+        from ..report.builder import build_report
+
+        s.report = build_report(s, self.s, self.llm)

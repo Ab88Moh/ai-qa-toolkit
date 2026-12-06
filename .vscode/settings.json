@@ -1,0 +1,32 @@
+{
+  // Project settings, applied automatically when this folder is opened.
+  "python.defaultInterpreterPath": "${workspaceFolder}/.venv/Scripts/python.exe",
+  "python.terminal.activateEnvironment": true,
+
+  "python.testing.pytestEnabled": true,
+  "python.testing.unittestEnabled": false,
+  "python.testing.pytestArgs": ["tests"],
+
+  "[python]": {
+    "editor.defaultFormatter": "charliermarsh.ruff",
+    "editor.formatOnSave": true,
+    "editor.codeActionsOnSave": { "source.organizeImports": "explicit" }
+  },
+
+  // Keep memory use low: don't watch, search or index large generated folders.
+  "files.watcherExclude": {
+    "**/.venv/**": true,
+    "**/data/**": true,
+    "**/qdrant_storage/**": true,
+    "**/.cache/**": true,
+    "**/reports/**": true
+  },
+  "search.exclude": {
+    "**/.venv": true,
+    "**/data": true,
+    "**/qdrant_storage": true,
+    "**/reports": true
+  },
+  "python.analysis.exclude": ["**/.venv", "**/data", "**/qdrant_storage", "**/reports"],
+  "python.analysis.diagnosticMode": "openFilesOnly"
+}

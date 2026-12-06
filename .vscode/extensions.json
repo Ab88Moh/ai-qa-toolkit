@@ -1,0 +1,11 @@
+{
+  // VS Code offers to install these when the project is opened.
+  "recommendations": [
+    "ms-python.python",
+    "charliermarsh.ruff",
+    "github.vscode-pull-request-github",
+    "github.vscode-github-actions",
+    "redhat.vscode-yaml",
+    "github.codespaces"
+  ]
+}

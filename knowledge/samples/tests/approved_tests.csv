@@ -1,0 +1,6 @@
+test_id,req_id,technique,title,expected_result
+TC-OLD-01,REQ-001,boundary_value_analysis,2 failed attempts do not lock,Account stays unlocked after 2 failed attempts
+TC-OLD-02,REQ-001,boundary_value_analysis,3 failed attempts lock the account,Account is locked for 15 minutes
+TC-OLD-03,REQ-004,boundary_value_analysis,Transfer of exactly 5000 EUR,Transfer is executed
+TC-OLD-04,REQ-004,boundary_value_analysis,Transfer of 5001 EUR,Transfer is rejected with an error message
+TC-OLD-05,REQ-002,equivalence_partitioning,Password with 7 characters,Password is rejected with an error message
