@@ -95,7 +95,7 @@ def test_real_embedding_ranks_duplicates_above_unrelated_stories(settings):
     reqs = {r.title: r for r in read_pdf(V1, MockLLM())}
     sim = lambda a, b: st.dense_similarity(reqs[a].text(), reqs[b].text())  # noqa: E731
     assert sim("Save payee", "Empfänger speichern") > sim("Save payee", "Card limits")
-    assert sim("Account overview", "see a list of all my accounts with their") > sim(
+    assert sim("Account overview", "see a list of all my accounts with their balances") > sim(
         "Account overview", "PIN change"
     )
     assert Path(ROOT).exists()
