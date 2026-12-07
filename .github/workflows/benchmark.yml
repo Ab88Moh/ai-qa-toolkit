@@ -31,9 +31,9 @@ jobs:
       - name: Skip groups that were not selected
         id: sel
         run: echo "run=${{ (github.event_name == 'schedule' || inputs.group == 'all' || inputs.group == matrix.group) }}" >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         if: steps.sel.outputs.run == 'true'
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         if: steps.sel.outputs.run == 'true'
         with: { python-version: "3.12", cache: pip }
       - name: Install the toolkit and the candidates
@@ -50,7 +50,7 @@ jobs:
       - name: Benchmark
         if: steps.sel.outputs.run == 'true'
         run: aiqa index && aiqa bench ${{ matrix.group }} --experimental
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: steps.sel.outputs.run == 'true'
         with:
           name: benchmark-results-${{ matrix.group }}
