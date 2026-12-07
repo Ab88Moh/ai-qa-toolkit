@@ -51,6 +51,7 @@ class ToolSelectionAgent(ToolAgent):
                 b.profile,
                 b.cpu_minute_rate,
                 self.experimental,
+                keep=self.result.get("measured"),  # slow candidates (GitHub runs, models) are not run again
             )
             self.result = res
             return {

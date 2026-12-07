@@ -120,9 +120,9 @@ Weights (in `aiqa.yaml`): **quality 40 %, speed 25 %, cost 20 %, effort 15 %**. 
 | Static analysis | ruff, pylint (SonarQube: experimental) | ready: 8 planted defects in `bench/samples/static` |
 | Test automation | pytest, Robot Framework (Playwright, Selenium, Cypress: experimental) | ready: 3 planted bugs in `bench/samples/testauto` |
 | LLM models | Ollama models (qwen2.5, llama3.1, mistral) | ready in CI / Codespaces (needs Ollama) |
-| CI/CD | GitHub Actions (via API), Jenkins, GitLab Runner | experimental: definitions only |
+| CI/CD | GitHub Actions (times `bench-pipeline.yml` via the API, 1 run), Jenkins, GitLab Runner | GitHub Actions ready; Jenkins/GitLab skipped until their setup files exist in `bench/ci/` |
 
-Candidates whose tools are missing are **skipped and listed**, never estimated. On a 4 GB PC, start benchmarks from the GUI on **GitHub Actions** (`benchmark.yml`) and load the result file.
+Candidates whose tools or setup files are missing are **skipped and listed with the reason**, never estimated. Slow candidates (a GitHub run, an Ollama model) are measured **once** and reused if the agent re-runs the group because of noisy timings. On a 4 GB PC, start benchmarks from the GUI on **GitHub Actions** (`benchmark.yml`) and load the result file.
 
 ## Testing the toolkit itself
 
@@ -145,7 +145,8 @@ pytest -m model                           # needs the embedding model
 | `ci.yml` | every push / PR | ruff lint + format, tests with coverage gate, real-model RAG tests, Docker build |
 | `qa-pipeline.yml` | PR that changes requirements, or manual | the pipeline with an Ollama model (manual runs default to 3 stories); Gate failures fail the check; report as artifact and PR comment; 120-minute limit |
 | `rag-index.yml` | push to `knowledge/` | index into a Qdrant server, golden-set evaluation |
-| `benchmark.yml` | manual (from the GUI) or weekly | one job per tool group, results as artifacts |
+| `benchmark.yml` | manual (from the GUI), weekly for static_analysis and test_automation only | one job per tool group, results as artifacts |
+| `bench-pipeline.yml` | only started by the CI/CD benchmark | small install-lint-test pipeline on `samples/pipeline`, the task GitHub Actions is timed on |
 | `release.yml` | tag `v*` | Docker image to GitHub Container Registry |
 
 Codespaces: `.devcontainer/` gives Python 3.12, Docker and the full stack (`docker compose up -d`: GUI + Ollama + Qdrant).

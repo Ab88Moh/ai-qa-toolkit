@@ -1,0 +1,23 @@
+# The task the CI/CD benchmark times on GitHub Actions: a small install-lint-test pipeline on samples/pipeline.
+# Started only by the benchmark (through the GitHub API), never by pushes, so the project's CI history stays clean.
+name: Bench pipeline
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pipeline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: { python-version: "3.12" }
+      - run: pip install ruff pytest
+      - name: Lint
+        run: ruff check --isolated src/aiqa/bench/samples/pipeline
+      - name: Test
+        run: python -m pytest -q -o addopts= -p no:cacheprovider --rootdir src/aiqa/bench/samples/pipeline src/aiqa/bench/samples/pipeline

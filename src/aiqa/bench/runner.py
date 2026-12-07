@@ -38,6 +38,8 @@ def missing_needs(c: Candidate) -> list[str]:
                 )
             except Exception:  # noqa: BLE001
                 miss.append("Ollama server not reachable")
+        elif kind == "file" and not Path(arg).exists():
+            miss.append(f"{Path(arg).name} not found (setup not provided yet)")
         elif kind == "github" and not (
             os.environ.get("GITHUB_TOKEN") and os.environ.get("GITHUB_REPOSITORY")
         ):
@@ -160,8 +162,11 @@ def run_group(
     profile: str = "standard",
     cpu_minute_rate: float = 0.008,
     include_experimental: bool = False,
+    keep: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
+    """keep: earlier measurements of fixed-repetition candidates; they are reused, not run again."""
     g = GROUPS[group]
+    kept = {m["tool"]: m for m in keep or []}
     only = PROFILES.get(profile, {}).get(group)
     measured, skipped = [], []
     for c in g["candidates"]:
@@ -176,7 +181,10 @@ def run_group(
         if miss:
             skipped.append({"tool": c.tool, "reason": "; ".join(miss)})
             continue
-        runs = [run_once(c) for _ in range(repetitions)]
+        if c.repetitions and c.tool in kept:
+            measured.append(kept[c.tool])
+            continue
+        runs = [run_once(c) for _ in range(c.repetitions or repetitions)]
         secs = [r["seconds"] for r in runs]
         med = sorted(runs, key=lambda r: r["seconds"])[len(runs) // 2]
         q = quality(c, med)
@@ -199,7 +207,7 @@ def run_group(
                     "setup_steps": c.setup_steps,
                     "config_lines": c.config_lines,
                     "config_lines_plus1": c.config_lines + 1,
-                    "runs": repetitions,
+                    "runs": len(runs),
                 },
             }
         )

@@ -14,7 +14,7 @@ on:
 
 permissions:
   contents: read
-  actions: write   # the CI/CD group starts ci.yml to time GitHub Actions
+  actions: write   # the CI/CD group starts bench-pipeline.yml to time GitHub Actions
 
 jobs:
   bench:
@@ -30,8 +30,10 @@ jobs:
       GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - name: Skip groups that were not selected
+        # The weekly schedule runs only the cheap local groups. llm_models (minutes per model) and ci_cd
+        # (real GitHub runs) run only when started by hand.
         id: sel
-        run: echo "run=${{ (github.event_name == 'schedule' || inputs.group == 'all' || inputs.group == matrix.group) }}" >> "$GITHUB_OUTPUT"
+        run: echo "run=${{ (github.event_name == 'schedule' && (matrix.group == 'static_analysis' || matrix.group == 'test_automation')) || inputs.group == 'all' || inputs.group == matrix.group }}" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v7
         if: steps.sel.outputs.run == 'true'
       - uses: actions/setup-python@v7

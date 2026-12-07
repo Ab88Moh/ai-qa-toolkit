@@ -1,4 +1,4 @@
-"""Benchmark candidate 'github-actions': start ci.yml on the repository and wait for the result.
+"""Benchmark candidate 'github-actions': start the small bench-pipeline.yml (not the project's CI) and wait.
 Needs GITHUB_TOKEN and GITHUB_REPOSITORY (owner/name). Exit code 0 = the run succeeded."""
 
 from __future__ import annotations
@@ -15,14 +15,15 @@ def main() -> int:
     ref = os.environ.get("GITHUB_REF_NAME", "main")
     api = f"https://api.github.com/repos/{repo}/actions"
     h = {"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json"}
+    wf = os.environ.get("AIQA_BENCH_WORKFLOW", "bench-pipeline.yml")
     started = time.time()
-    r = httpx.post(f"{api}/workflows/ci.yml/dispatches", headers=h, json={"ref": ref}, timeout=30)
+    r = httpx.post(f"{api}/workflows/{wf}/dispatches", headers=h, json={"ref": ref}, timeout=30)
     r.raise_for_status()
     run = None
     for _ in range(180):  # up to 30 minutes
         time.sleep(10)
         runs = httpx.get(
-            f"{api}/workflows/ci.yml/runs",
+            f"{api}/workflows/{wf}/runs",
             headers=h,
             params={"event": "workflow_dispatch", "per_page": 5},
             timeout=30,
