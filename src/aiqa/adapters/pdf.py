@@ -5,6 +5,7 @@ Every story keeps its page numbers and the original sentences, so the tester can
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -74,15 +75,35 @@ def split_sections(pages: list[str]) -> list[Section]:
     return [s for s in sections if s.lines]
 
 
-def read_pdf(path: str | Path, llm: LLM, version: int = 1, label: str | None = None) -> list[Requirement]:
+REQ_HINT = re.compile(
+    r"\b(as an?|i want|shall|must|should|needs? to|can|acceptance|als|möchte|muss|soll|sollte|kann|akzeptanz|"
+    r"requirement|anforderung)\b",
+    re.I,
+)
+
+
+def read_pdf(
+    path: str | Path,
+    llm: LLM,
+    version: int = 1,
+    label: str | None = None,
+    progress: Callable[[str], None] | None = None,
+) -> list[Requirement]:
     name = label or Path(path).name
     reqs: list[Requirement] = []
     seq = 0
+    say = progress or (lambda msg: None)
     for sec in split_sections(read_pages(path)):
         lang = detect(sec.heading + " " + sec.text)
+        if not REQ_HINT.search(sec.text):  # no requirement wording at all: skip the LLM call
+            say(f"skip section '{sec.heading or '(start)'}': no requirement wording")
+            continue
         out = llm.complete_json(
             "extract.stories",
             {"heading": sec.heading, "section_text": sec.text, "pages": sec.pages, "lang": lang},
+        )
+        say(
+            f"section '{sec.heading or '(start)'}' (pages {sec.pages}): {len(out.get('stories', []))} stories"
         )
         for st in out.get("stories", []):
             seq += 1

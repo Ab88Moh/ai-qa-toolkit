@@ -63,6 +63,6 @@ def test_unknown_tool_is_reported_not_executed(reqs_v1):
                 return {"action": "delete_everything"}, 1, 1
             return super()._call(task, system, user, payload, temperature)
 
-    agent = ReviewAgent(Wrong())
+    agent = ReviewAgent(Wrong(), mode="full")  # in full mode the LLM decides every step
     agent.review(reqs_v1[0])
     assert "error" in agent.history[0]["result"]

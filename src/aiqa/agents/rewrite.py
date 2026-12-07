@@ -15,8 +15,8 @@ class RewriteAgent(ToolAgent):
     plan = ["retrieve_glossary", "rewrite_story"]
     max_steps = 5
 
-    def __init__(self, llm, store=None, log=None):
-        super().__init__(llm, log)
+    def __init__(self, llm, store=None, log=None, mode: str = "efficient"):
+        super().__init__(llm, log, mode)
         self.store = store
 
     def tools(self):

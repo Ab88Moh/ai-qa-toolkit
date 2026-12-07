@@ -15,8 +15,8 @@ class JudgeAgent(ToolAgent):
     plan = ["validate_schema", "find_duplicates", "score_cases", "find_gaps"]
     max_steps = 8
 
-    def __init__(self, llm, store=None, log=None):
-        super().__init__(llm, log)
+    def __init__(self, llm, store=None, log=None, mode: str = "efficient"):
+        super().__init__(llm, log, mode)
         self.store = store
 
     def tools(self):
@@ -44,27 +44,50 @@ class JudgeAgent(ToolAgent):
                     seen[key] = c.id
             return {"duplicates": dups}
 
+        def apply(c: TestCase, out: dict[str, Any]) -> None:
+            c.judge_score = float(out.get("score", 1))
+            c.judge_notes += [n for n in out.get("notes", []) if n not in c.judge_notes]
+            if not out.get("grounded", True) and "ungrounded" not in c.judge_notes:
+                c.judge_notes.append("ungrounded")
+            if c.id in (self.last("find_duplicates") or {}).get("duplicates", []):
+                c.judge_score = min(c.judge_score, 2.0)
+
         def score_cases() -> dict[str, Any]:
-            scores = []
+            """One LLM call scores all cases of the story; cases missing from the answer are scored one by one."""
+            ctx: list[dict[str, Any]] = []
+            if self.store is not None:
+                query = f"{self.req.title} {self.req.goal} " + " ".join(self.req.acceptance_criteria)
+                ctx = [
+                    {"id": h["id"], "text": h["text"]} for h in self.store.search("domain_docs", query, k=3)
+                ]
+            compact = [
+                {
+                    "id": c.id,
+                    "technique": c.technique,
+                    "title": c.title,
+                    "inputs": c.inputs,
+                    "steps": [s.model_dump() for s in c.steps],
+                    "expected_result": c.expected_result,
+                }
+                for c in self.cases
+            ]
+            out = self.llm.complete_json(
+                "judge.batch", {"cases": compact, "story": story, "context": ctx}, temperature=0.0
+            )
+            by_id = {str(x.get("id")): x for x in out.get("scores", []) if isinstance(x, dict)}
             for c in self.cases:
-                ctx = []
-                if self.store is not None:
-                    ctx = [
-                        {"id": h["id"], "text": h["text"]}
-                        for h in self.store.search("domain_docs", c.expected_result, k=2)
-                    ]
-                out = self.llm.complete_json(
-                    "judge.score",
-                    {"case": c.model_dump(mode="json"), "story": story, "context": ctx},
-                    temperature=0.0,
-                )
-                c.judge_score = float(out.get("score", 1))
-                c.judge_notes += [n for n in out.get("notes", []) if n not in c.judge_notes]
-                if not out.get("grounded", True):
-                    c.judge_notes.append("ungrounded")
-                if c.id in (self.last("find_duplicates") or {}).get("duplicates", []):
-                    c.judge_score = min(c.judge_score, 2.0)
-                scores.append(c.judge_score)
+                if c.id in by_id:
+                    apply(c, by_id[c.id])
+                else:
+                    apply(
+                        c,
+                        self.llm.complete_json(
+                            "judge.score",
+                            {"case": c.model_dump(mode="json"), "story": story, "context": ctx},
+                            temperature=0.0,
+                        ),
+                    )
+            scores = [c.judge_score for c in self.cases if c.judge_score is not None]
             return {"avg": round(sum(scores) / len(scores), 2) if scores else 0.0}
 
         def find_gaps() -> dict[str, Any]:

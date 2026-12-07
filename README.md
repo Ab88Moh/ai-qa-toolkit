@@ -55,6 +55,7 @@ On macOS/Linux, activate with `source .venv/bin/activate`.
 aiqa index                         index knowledge/ (only changed files)
 aiqa search "Tageslimit"           find related stories
 aiqa run FILE.pdf --auto           CI mode; exit 0 ready, 2 Gate 1 failures, 3 Gate 2 failures
+aiqa run FILE.pdf --auto --max-stories 3   quick demo with the first 3 stories
 aiqa run FILE.pdf --new-version    compare with the last signed-off run (impact analysis)
 aiqa bench static_analysis         benchmark a tool group
 aiqa rag-eval                      golden-set retrieval test (recall@5, MRR)
@@ -89,7 +90,16 @@ Human decisions are recorded in an audit trail at **Upload, Change report, Gate 
 | Quality judge | — | schema check, duplicates, score cases with grounding, gaps |
 | Tool selection | re-run if results are noisy (CV > 15%) | retrieve tool docs, run benchmark, rank, explain |
 
-Every agent call is logged (agent, tool, reason, time, tokens) and visible on the **Run monitor** page. Unknown tools are reported back to the model, never executed, and every loop has a step limit.
+Every agent call is logged (agent, tool, reason, time, tokens), visible on the **Run monitor** page and printed live by `aiqa run`.
+
+**Decision modes** (`agents.decide_mode` in `aiqa.yaml`):
+
+| Mode | Who decides the next step | LLM calls for the 6-story sample |
+|---|---|---|
+| `efficient` (default) | code follows each agent's standard order; the LLM makes the real choices (which techniques fit, scores, rewrites) | 41 |
+| `full` | the LLM decides every step (classic agent loop) | 137 |
+
+The quality judge scores all test cases of a story in one call; cases missing from the answer are scored one by one. Sections of a PDF without any requirement wording are skipped without an LLM call. Unknown tools are reported back to the model, never executed, and every loop has a step limit.
 
 Input adapters and the report builder are **plain code with one optional LLM call**, because their steps are known in advance and numbers must be exact.
 
@@ -133,7 +143,7 @@ pytest -m model                           # needs the embedding model
 | Workflow | When | What |
 |---|---|---|
 | `ci.yml` | every push / PR | ruff lint + format, tests with coverage gate, real-model RAG tests, Docker build |
-| `qa-pipeline.yml` | PR that changes requirements, or manual | the pipeline with an Ollama model; Gate failures fail the check; report as artifact and PR comment |
+| `qa-pipeline.yml` | PR that changes requirements, or manual | the pipeline with an Ollama model (manual runs default to 3 stories); Gate failures fail the check; report as artifact and PR comment; 120-minute limit |
 | `rag-index.yml` | push to `knowledge/` | index into a Qdrant server, golden-set evaluation |
 | `benchmark.yml` | manual (from the GUI) or weekly | one job per tool group, results as artifacts |
 | `release.yml` | tag `v*` | Docker image to GitHub Container Registry |

@@ -30,6 +30,8 @@ gates:
   max_retries: 2
 
 agents:
+  decide_mode: efficient    # efficient: code follows the standard order, LLM only for real choices (fewer calls)
+                            # full: the LLM decides every step (classic agent loop, ~3x more calls)
   max_steps_orchestrator: 40
   max_tool_calls_design: 6
   output_language: auto     # auto | en | de

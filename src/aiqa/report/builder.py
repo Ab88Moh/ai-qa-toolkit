@@ -48,7 +48,13 @@ def metrics(s: RunState, settings: Settings) -> dict[str, Any]:
     sev = Counter(str(f.severity) for rv in s.reviews.values() for f in rv.findings)
     coverage = len(covered) / len(approved) if approved else 0.0
     judge_avg = sum(scores) / len(scores) if scores else 0.0
-    ready = bool(approved) and coverage == 1.0 and judge_avg >= settings.gates.gate2_min_judge
+    not_approved = [r.id for r in s.active_reqs() if r.id not in approved]  # e.g. stuck at Gate 1
+    ready = (
+        bool(approved)
+        and not not_approved
+        and coverage == 1.0
+        and judge_avg >= settings.gates.gate2_min_judge
+    )
     return {
         "source": s.source_file,
         "version": s.version,
@@ -73,6 +79,7 @@ def metrics(s: RunState, settings: Settings) -> dict[str, Any]:
         "judge_avg": round(judge_avg, 2),
         "ungrounded": sum("ungrounded" in c.judge_notes for c in live),
         "retries": sum(s.retries.values()),
+        "not_approved": not_approved,
         "ready": ready,
     }
 
@@ -83,6 +90,7 @@ def build_report(s: RunState, settings: Settings, llm: LLM) -> dict[str, Any]:
     deviations = [
         f"{r.id}: imported as incomplete" for r in s.requirements if "Missing" in " ".join(r.adapter_notes)
     ]
+    deviations += [f"{rid}: not approved at Gate 1, so it has no test cases" for rid in m["not_approved"]]
     deviations += [
         f"{rid}: Gate 2 still failed after {n} retries"
         for rid, n in s.retries.items()

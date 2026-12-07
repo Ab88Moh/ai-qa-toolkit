@@ -797,7 +797,28 @@ def tool_selection_decide(p: dict[str, Any]) -> dict[str, Any]:
     return {"action": "finish", "args": {}, "why": "Ranking and explanation ready."}
 
 
+def design_plan(p: dict[str, Any]) -> dict[str, Any]:
+    """One decision per story: which techniques fit, and why."""
+    a = p["analysis"]
+    return {
+        "techniques": [
+            {"technique": t, "why": _why(t, a)} for t in choose_techniques(a, p.get("techniques", []))
+        ]
+    }
+
+
+def judge_batch(p: dict[str, Any]) -> dict[str, Any]:
+    """Score all cases of one story in one answer."""
+    out = []
+    for c in p.get("cases", []):
+        r = judge_score({"case": c, "story": p["story"], "context": p.get("context", [])})
+        out.append({"id": c["id"], **r})
+    return {"scores": out}
+
+
 HANDLERS: dict[str, Handler] = {
+    "design.plan": design_plan,
+    "judge.batch": judge_batch,
     "agent.decide": agent_decide,
     "tool_selection.decide": tool_selection_decide,
     "extract.stories": extract_stories,

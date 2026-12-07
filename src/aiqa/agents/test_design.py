@@ -6,7 +6,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from ..llm.mock import analyse_story
+from ..llm.mock import analyse_story, choose_techniques
 from ..schemas import Requirement, TestCase, TestStep
 from .base import ToolAgent
 from .review import STORY_FIELDS
@@ -29,6 +29,7 @@ class TestDesignAgent(ToolAgent):
     name = "test_design"
     decide_task = "design.decide"
     max_steps = 14
+    code_policy = None  # the technique choice is always made by the LLM
 
     def __init__(
         self,
@@ -38,8 +39,9 @@ class TestDesignAgent(ToolAgent):
         max_gen_calls: int = 6,
         log=None,
         lang_out: str = "auto",
+        mode: str = "efficient",
     ):
-        super().__init__(llm, log)
+        super().__init__(llm, log, mode)
         self.store = store
         self.techniques = techniques or TECHNIQUES
         self.max_gen = max_gen_calls
@@ -154,9 +156,53 @@ class TestDesignAgent(ToolAgent):
         """Return (new test cases, technique decisions with reasons)."""
         self.req, self.cases, self.all_cases, self._gen_calls = req, [], existing or [], 0
         self.feedback = feedback or []
-        hist = self.loop(
-            {"story_id": req.id, "task": "design test cases"},
-            extra={"story": req.model_dump(include=STORY_FIELDS), "techniques": self.techniques},
-        )
+        if self.mode == "efficient":
+            hist = self._efficient()
+        else:
+            hist = self.loop(
+                {"story_id": req.id, "task": "design test cases"},
+                extra={"story": req.model_dump(include=STORY_FIELDS), "techniques": self.techniques},
+            )
         why = [{"tool": h["action"], "why": h.get("why", "")} for h in hist if h["action"].startswith("gen_")]
         return self.cases, why
+
+    def _efficient(self) -> list[dict[str, Any]]:
+        """Code runs the fixed steps; one LLM call ('design.plan') chooses the techniques and says why."""
+        tools = self.tools()
+        self.history = []
+        analysis = self.call(tools, "analyse_story", why="Find numbers, rules and states first.")
+        self.call(tools, "retrieve_domain_rules", why="Business rules may define boundaries.")
+        self.call(tools, "retrieve_similar_tests", why="Reuse proven tests as examples.")
+        before = self.llm.usage.tokens
+        plan = self.llm.complete_json(
+            "design.plan",
+            {
+                "story": self.req.model_dump(include=STORY_FIELDS),
+                "analysis": analysis,
+                "techniques": self.techniques,
+                "domain_rules": [x["text"][:300] for x in self.last("retrieve_domain_rules", [])],
+            },
+            temperature=0.0,
+        )
+        chosen = [
+            p
+            for p in plan.get("techniques", [])
+            if isinstance(p, dict) and p.get("technique") in self.techniques
+        ]
+        if not chosen:  # the model gave nothing usable: fall back to the rule-based choice
+            chosen = [
+                {"technique": t, "why": "fallback rule"} for t in choose_techniques(analysis, self.techniques)
+            ]
+        first = True
+        for p in chosen:
+            self.call(
+                tools, f"gen_{p['technique']}", why=p.get("why", ""), tokens_before=before if first else None
+            )
+            first = False
+        cov = self.call(tools, "check_coverage", why="Every criterion needs at least one test.")
+        if cov.get("uncovered") and "atdd" in self.techniques:
+            self.call(
+                tools, "gen_atdd", {"only": cov["uncovered"]}, "Close coverage gaps with acceptance tests."
+            )
+            self.call(tools, "check_coverage", why="Re-check after closing gaps.")
+        return self.history

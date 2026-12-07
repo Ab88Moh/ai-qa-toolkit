@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import json
 import sys
+import time
 from pathlib import Path
 
 import typer
 
 from . import decisions
 from .config import load_settings
+from .schemas import AgentStep
 from .workspace import Workspace
 
 app = typer.Typer(add_completion=False, help="AI QA Toolkit: ISTQB requirements review and test design.")
@@ -37,19 +39,38 @@ def run(
     file: Path,
     new_version: bool = typer.Option(False, "--new-version", help="Compare with the last signed-off run"),
     auto: bool = typer.Option(False, help="CI mode: no overrides; failed stories stay unapproved"),
+    max_stories: int = typer.Option(
+        0, "--max-stories", help="Use only the first N stories (quick demo); 0 = all"
+    ),
+    quiet: bool = typer.Option(False, help="No progress lines"),
 ) -> None:
     """Import a requirements PDF/XLSX and run the pipeline. Exit 0 = ready for test execution,
     2 = Gate 1 failures, 3 = Gate 2 failures, 4 = waiting for a person (without --auto)."""
     w = ws()
+    t0 = time.perf_counter()
+
+    def say(msg: str) -> None:
+        if not quiet:
+            m, s = divmod(int(time.perf_counter() - t0), 60)
+            typer.echo(f"[{m:3d}:{s:02d}] {msg}")  # click.echo flushes, so CI logs show progress live
+
+    def step(st_: AgentStep) -> None:
+        say(f"{st_.agent:13} {st_.action:30} {st_.summary}"[:200])
+
     prev = w.latest_signed_run() if new_version else None
-    st = w.import_file(file, previous=prev)
-    typer.echo(f"run {st.run_id}: {len(st.requirements)} stories from {file.name} (v{st.version})")
+    st = w.import_file(
+        file, previous=prev, progress=lambda m: say(f"{'extract':13} {m}"), max_stories=max_stories or None
+    )
+    typer.echo(
+        f"run {st.run_id}: {len(st.active_reqs())} of {len(st.requirements)} stories from {file.name} "
+        f"(v{st.version})"
+    )
     if not auto:
         typer.echo("Confirm the extracted stories in the GUI (streamlit run gui/app.py).")
         raise typer.Exit(4)
     user = "ci-auto"
     w.confirm(st, user)
-    point = w.run(st)
+    point = w.run(st, step)
     while point != "sign_off":
         if point == "approve_changes":
             decisions.approve_changes(st, user)
@@ -59,8 +80,11 @@ def run(
             decisions.gate2_done(st, w.settings.gates.gate2_min_judge, user)
         elif point == "finish":
             break
-        point = w.run(st)
+        say(f"{'person (CI)':13} {point:30} recorded as ci-auto")
+        point = w.run(st, step)
     files = w.export(st)
+    u = w.llm.usage
+    say(f"LLM: {u.calls} calls, {u.tokens} tokens, {u.seconds:.0f} s ({w.llm.name}:{w.llm.model})")
     m = st.report["metrics"] if st.report else {}
     typer.echo(
         json.dumps(

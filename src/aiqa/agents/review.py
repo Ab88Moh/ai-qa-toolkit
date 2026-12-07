@@ -27,8 +27,8 @@ class ReviewAgent(ToolAgent):
     plan = ["checklist_review", "retrieve_context", "check_consistency"]
     max_steps = 6
 
-    def __init__(self, llm, store=None, log=None):
-        super().__init__(llm, log)
+    def __init__(self, llm, store=None, log=None, mode: str = "efficient"):
+        super().__init__(llm, log, mode)
         self.store = store
         self.req: Requirement | None = None
 

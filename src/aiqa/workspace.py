@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +15,7 @@ from .llm import LLM, make_llm
 from .rag import KnowledgeStore
 from .rag.ingest import index_requirements, ingest_knowledge
 from .report.builder import export
+from .schemas import AgentStep
 from .state import RunState
 
 
@@ -64,13 +66,19 @@ class Workspace:
         return None
 
     def import_file(
-        self, path: str | Path, previous: RunState | None = None, mapping: dict[str, str] | None = None
+        self,
+        path: str | Path,
+        previous: RunState | None = None,
+        mapping: dict[str, str] | None = None,
+        progress: Callable[[str], None] | None = None,
+        max_stories: int | None = None,
     ) -> RunState:
-        """Read a PDF or Excel file. With `previous`, the import becomes a new version with impact analysis."""
+        """Read a PDF or Excel file. With `previous`, the import becomes a new version with impact analysis.
+        max_stories keeps only the first N stories (quick demos in CI); not used for new versions."""
         path = Path(path)
         version = previous.version + 1 if previous else 1
         if path.suffix.lower() == ".pdf":
-            reqs = read_pdf(path, self.llm, version=version)
+            reqs = read_pdf(path, self.llm, version=version, progress=progress)
         elif path.suffix.lower() in (".xlsx", ".xls"):
             reqs, mapping = read_excel(path, self.llm, version=version, mapping=mapping)
         else:
@@ -86,6 +94,10 @@ class Workspace:
                 self.store,
             )
         else:
+            if max_stories and len(reqs) > max_stories:
+                for r in reqs[max_stories:]:
+                    r.status = "excluded"
+                    r.adapter_notes.append(f"excluded: --max-stories {max_stories}")
             state = RunState(source_file=path.name, requirements=reqs)
         if mapping:
             state.usage["excel_mapping"] = mapping
@@ -98,11 +110,13 @@ class Workspace:
             index_requirements(self.store, state.active_reqs())
         state.save(self.data)
 
-    def orchestrator(self) -> Orchestrator:
-        return Orchestrator(self.settings, self.llm, self.store, on_step=lambda st: st.save(self.data))
+    def orchestrator(self, progress: Callable[[AgentStep], None] | None = None) -> Orchestrator:
+        return Orchestrator(
+            self.settings, self.llm, self.store, on_step=lambda st: st.save(self.data), progress=progress
+        )
 
-    def run(self, state: RunState) -> str:
-        return self.orchestrator().run(state)
+    def run(self, state: RunState, progress: Callable[[AgentStep], None] | None = None) -> str:
+        return self.orchestrator(progress).run(state)
 
     def export(self, state: RunState) -> dict[str, Path]:
         return export(state, self.settings.paths.reports)

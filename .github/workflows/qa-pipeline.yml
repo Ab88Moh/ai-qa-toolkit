@@ -9,6 +9,7 @@ on:
     inputs:
       file: { description: "Requirements file in the repo", default: "samples/requirements_v1.pdf" }
       model: { description: "Ollama model", default: "qwen2.5:3b" }
+      max_stories: { description: "Use only the first N stories (0 = all)", default: "3" }
 
 permissions:
   contents: read
@@ -17,6 +18,7 @@ permissions:
 jobs:
   qa:
     runs-on: ubuntu-latest
+    timeout-minutes: 120   # a small model on a CPU is slow; never block a runner for 6 hours
     services:
       ollama:
         image: ollama/ollama:latest
@@ -27,6 +29,7 @@ jobs:
       AIQA_OLLAMA_URL: http://localhost:11434
       AIQA_EMBEDDER: fastembed
       AIQA_DATA: data
+      PYTHONUNBUFFERED: "1"   # progress lines appear in the log immediately
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -41,7 +44,8 @@ jobs:
         id: run
         run: |
           FILE="${{ inputs.file || 'samples/requirements_v1.pdf' }}"
-          set +e; aiqa run "$FILE" --auto | tee run.txt; echo "code=${PIPESTATUS[0]}" >> "$GITHUB_OUTPUT"
+          set +e; aiqa run "$FILE" --auto --max-stories "${{ inputs.max_stories || '0' }}" | tee run.txt
+          echo "code=${PIPESTATUS[0]}" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v7
         if: always()
         with: { name: qa-report, path: reports/ }

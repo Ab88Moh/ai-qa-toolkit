@@ -13,6 +13,7 @@ permissions:
 jobs:
   lint:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -28,6 +29,7 @@ jobs:
   test:
     needs: lint
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     env:
       AIQA_PROVIDER: mock
       AIQA_EMBEDDER: hash
@@ -50,6 +52,7 @@ jobs:
     # Real multilingual embedding model (downloaded from Hugging Face) and the golden RAG queries.
     needs: test
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     env:
       AIQA_EMBEDDER: fastembed
       FASTEMBED_CACHE_PATH: /home/runner/.cache/fastembed
@@ -69,6 +72,7 @@ jobs:
   docker:
     needs: test
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
       - uses: docker/setup-buildx-action@v4

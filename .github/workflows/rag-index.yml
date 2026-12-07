@@ -12,6 +12,7 @@ permissions:
 jobs:
   index:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     services:
       qdrant:
         image: qdrant/qdrant:latest

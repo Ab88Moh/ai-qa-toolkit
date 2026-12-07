@@ -61,13 +61,28 @@ class Orchestrator:
     name = "orchestrator"
 
     def __init__(
-        self, settings: Settings, llm: LLM, store=None, on_step: Callable[[RunState], None] | None = None
+        self,
+        settings: Settings,
+        llm: LLM,
+        store=None,
+        on_step: Callable[[RunState], None] | None = None,
+        progress: Callable[[AgentStep], None] | None = None,
     ):
         self.s, self.llm, self.store = settings, llm, store
         self.on_step = on_step or (lambda st: None)
+        self.progress = progress or (lambda step: None)  # e.g. print each step in the CLI
+        self.mode = settings.agents.decide_mode
 
     def _log(self, state: RunState) -> Callable[[AgentStep], None]:
-        return lambda step: state.log.append(step)
+        def log(step: AgentStep) -> None:
+            state.log.append(step)
+            self.progress(step)
+
+        return log
+
+    def _note(self, s: RunState, agent: str, action: str, summary: str) -> None:
+        """A result line in the log and the progress output (no LLM call)."""
+        self._log(s)(AgentStep(agent=agent, action=action, summary=summary))
 
     def run(self, state: RunState, max_steps: int | None = None) -> str:
         """Run automatic steps until a human decision is needed or the run is finished. Returns that point."""
@@ -83,11 +98,19 @@ class Orchestrator:
                 }
                 self.on_step(state)
                 return allowed[0]
-            d = self.llm.complete_json(
-                "orchestrator.decide", {"state": self._summary(state), "allowed": allowed}, temperature=0.0
-            )
+            if len(allowed) == 1 and self.mode == "efficient":
+                d = {
+                    "action": allowed[0],
+                    "why": "only step the state machine allows",
+                }  # no choice: no LLM call
+            else:
+                d = self.llm.complete_json(
+                    "orchestrator.decide",
+                    {"state": self._summary(state), "allowed": allowed},
+                    temperature=0.0,
+                )
             action = d.get("action") if d.get("action") in allowed else allowed[0]  # guardrail
-            state.log.append(AgentStep(agent=self.name, action=action, summary=d.get("why", "")))
+            self._log(state)(AgentStep(agent=self.name, action=action, summary=d.get("why", "")))
             getattr(self, f"_do_{action}")(state)
             self.on_step(state)
         raise RuntimeError("orchestrator step limit reached")
@@ -105,26 +128,30 @@ class Orchestrator:
 
     # ------------------------------------------------------------------ automatic steps
     def _do_review(self, s: RunState) -> None:
-        agent = ReviewAgent(self.llm, self.store, self._log(s))
+        agent = ReviewAgent(self.llm, self.store, self._log(s), self.mode)
         for r in s.active_reqs():
             if r.id not in s.reviews:
-                s.reviews[r.id] = agent.review(r)
+                s.reviews[r.id] = rv = agent.review(r)
+                self._note(
+                    s, "review", "score", f"{r.id} {r.title}: {rv.score}/100, {len(rv.findings)} findings"
+                )
 
     def _do_gate1(self, s: RunState) -> None:
         s.gate1 = gates.gate1(s.active_reqs(), s.reviews, self.s.gates)
         s.approved_ids = sorted(set(s.approved_ids) | set(s.gate1.passed_ids))
         if not s.gate1.failed_ids:
             s.gate1_decided = True
+        self._note(s, "gate1", "result", f"passed {s.gate1.passed_ids}, failed {s.gate1.failed_ids}")
 
     def _do_rewrite(self, s: RunState) -> None:
-        agent = RewriteAgent(self.llm, self.store, self._log(s))
+        agent = RewriteAgent(self.llm, self.store, self._log(s), self.mode)
         for rid in s.gate1.failed_ids:  # type: ignore[union-attr]
             if rid not in s.rewrites and rid not in s.approved_ids:
                 s.rewrites[rid] = agent.rewrite(s.req(rid), s.reviews[rid])
 
     def _designer(self, s: RunState) -> TestDesignAgent:
         return TestDesignAgent(
-            self.llm, self.store, self.s.techniques, 6, self._log(s), self.s.agents.output_language
+            self.llm, self.store, self.s.techniques, 6, self._log(s), self.s.agents.output_language, self.mode
         )
 
     def _do_design(self, s: RunState) -> None:
@@ -135,20 +162,24 @@ class Orchestrator:
                 s.cases += cases
                 s.design_rationale[rid] = why
                 s.designed_ids.append(rid)
+                techs = sorted({c.technique for c in cases})
+                self._note(s, "test_design", "cases", f"{rid}: {len(cases)} cases ({', '.join(techs)})")
         s.judged = False
 
     def _do_judge(self, s: RunState) -> None:
-        agent = JudgeAgent(self.llm, self.store, self._log(s))
+        agent = JudgeAgent(self.llm, self.store, self._log(s), self.mode)
         for rid in s.approved_ids:
             mine = [
                 c for c in s.cases if c.req_id == rid and c.judge_score is None and c.status == "proposed"
             ]
             if mine:
-                agent.judge(s.req(rid), mine)
+                out = agent.judge(s.req(rid), mine)
+                self._note(s, "judge", "score", f"{rid}: average {out['avg']}/5 over {len(mine)} cases")
         s.judged = True
 
     def _do_gate2(self, s: RunState) -> None:
         s.gate2 = gates.gate2([s.req(r) for r in s.approved_ids], s.cases, self.s.gates)
+        self._note(s, "gate2", "result", f"passed {s.gate2.passed_ids}, failed {s.gate2.failed_ids}")
 
     def _do_design_retry(self, s: RunState) -> None:
         agent = self._designer(s)

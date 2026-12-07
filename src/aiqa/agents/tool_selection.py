@@ -7,6 +7,7 @@ from typing import Any
 
 from ..bench import runner
 from ..config import Settings
+from ..llm.mock import tool_selection_decide
 from .base import ToolAgent
 
 
@@ -14,9 +15,18 @@ class ToolSelectionAgent(ToolAgent):
     name = "tool_selection"
     decide_task = "tool_selection.decide"
     max_steps = 8
+    code_policy = staticmethod(tool_selection_decide)  # benchmark, re-run if noisy, rank, explain
 
-    def __init__(self, llm, settings: Settings, store=None, log=None, include_experimental: bool = False):
-        super().__init__(llm, log)
+    def __init__(
+        self,
+        llm,
+        settings: Settings,
+        store=None,
+        log=None,
+        include_experimental: bool = False,
+        mode: str = "efficient",
+    ):
+        super().__init__(llm, log, mode)
         self.settings, self.store, self.experimental = settings, store, include_experimental
 
     def tools(self):

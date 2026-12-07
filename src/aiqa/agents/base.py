@@ -1,7 +1,13 @@
-"""A small tool-using agent loop: the LLM picks the next tool, sees the result, and decides again.
+"""A small tool-using agent loop: pick the next tool, run it, look at the result, decide again.
 
-Guardrails: only listed tools can run, unknown actions are reported back to the model,
-and the loop stops at max_steps. Every step is logged (agent, tool, arguments, time, tokens).
+Two decision modes (aiqa.yaml → agents.decide_mode):
+  efficient (default)  code follows the agent's standard order and asks the LLM only where there is a real
+                       choice (for example which test techniques fit a story). Far fewer LLM calls, which
+                       matters for small models on a CPU.
+  full                 the LLM decides every step ("agent.decide"), the classic agent loop.
+
+Guardrails in both modes: only listed tools can run, unknown actions are reported back, the loop stops at
+max_steps, and every step is logged (agent, tool, reason, time, tokens).
 """
 
 from __future__ import annotations
@@ -12,9 +18,11 @@ from collections.abc import Callable
 from typing import Any
 
 from ..llm import LLM
+from ..llm.mock import agent_decide
 from ..schemas import AgentStep
 
 Logger = Callable[[AgentStep], None]
+Policy = Callable[[dict[str, Any]], dict[str, Any]]
 
 
 def summarize(result: Any, limit: int = 1200) -> Any:
@@ -32,59 +40,80 @@ class ToolAgent:
     decide_task = "agent.decide"
     plan: list[str] = []
     max_steps = 12
+    code_policy: Policy | None = staticmethod(
+        agent_decide
+    )  # used in efficient mode; None = always ask the LLM
 
-    def __init__(self, llm: LLM, log: Logger | None = None):
+    def __init__(self, llm: LLM, log: Logger | None = None, mode: str = "efficient"):
         self.llm = llm
         self.log = log or (lambda step: None)
+        self.mode = mode
+        self.history: list[dict[str, Any]] = []
 
     def tools(self) -> dict[str, Callable[..., Any]]:
         raise NotImplementedError
 
     def last(self, action: str, default: Any = None) -> Any:
         """Latest result of a tool in the current loop."""
-        for h in reversed(getattr(self, "history", [])):
+        for h in reversed(self.history):
             if h["action"] == action:
                 return h["result"]
         return default
 
+    def call(
+        self,
+        tools: dict[str, Callable[..., Any]],
+        action: str,
+        args: dict[str, Any] | None = None,
+        why: str = "",
+        tokens_before: int | None = None,
+    ) -> Any:
+        """Run one tool (or report an unknown one), record it in the history and the log."""
+        args = args or {}
+        before = self.llm.usage.tokens if tokens_before is None else tokens_before
+        t0 = time.perf_counter()
+        if action not in tools:
+            result: Any = {"error": f"unknown tool '{action}'. Use one of {list(tools)} or finish."}
+        else:
+            try:
+                result = tools[action](**args)
+            except TypeError as e:  # the model passed wrong arguments
+                result = {"error": str(e)}
+        self.history.append({"action": action, "args": args, "result": result, "why": why})
+        self.log(
+            AgentStep(
+                agent=self.name,
+                action=action,
+                args=args,
+                summary=why,
+                ms=int((time.perf_counter() - t0) * 1000),
+                tokens=self.llm.usage.tokens - before,
+            )
+        )
+        return result
+
     def loop(self, goal: dict[str, Any], extra: dict[str, Any] | None = None) -> list[dict[str, Any]]:
         tools = self.tools()
-        history: list[dict[str, Any]] = []
-        self.history = history  # tools can read earlier results through self.last()
+        self.history = []
         for _ in range(self.max_steps):
             payload = {
                 "agent": self.name,
                 "goal": goal,
                 "tools": list(tools),
                 "suggested_order": self.plan,
-                "history": [{"action": h["action"], "result": summarize(h["result"])} for h in history],
+                "history": [{"action": h["action"], "result": summarize(h["result"])} for h in self.history],
                 **(extra or {}),
             }
             before = self.llm.usage.tokens
-            d = self.llm.complete_json(self.decide_task, payload, temperature=0.0)
-            action, args = d.get("action", "finish"), d.get("args") or {}
+            if self.mode == "efficient" and self.code_policy is not None:
+                d = self.code_policy(payload)
+            else:
+                d = self.llm.complete_json(self.decide_task, payload, temperature=0.0)
+            action = d.get("action", "finish")
             if action == "finish":
                 break
-            t0 = time.perf_counter()
-            if action not in tools:
-                result: Any = {"error": f"unknown tool '{action}'. Use one of {list(tools)} or finish."}
-            else:
-                try:
-                    result = tools[action](**args)
-                except TypeError as e:  # the model passed wrong arguments
-                    result = {"error": str(e)}
-            history.append({"action": action, "args": args, "result": result, "why": d.get("why", "")})
-            self.log(
-                AgentStep(
-                    agent=self.name,
-                    action=action,
-                    args=args,
-                    summary=d.get("why", ""),
-                    ms=int((time.perf_counter() - t0) * 1000),
-                    tokens=self.llm.usage.tokens - before,
-                )
-            )
-        return history
+            self.call(tools, action, d.get("args") or {}, d.get("why", ""), before)
+        return self.history
 
 
 def results(history: list[dict[str, Any]]) -> dict[str, Any]:

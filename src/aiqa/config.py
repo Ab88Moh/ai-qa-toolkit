@@ -45,6 +45,7 @@ class GatesCfg(BaseModel):
 
 
 class AgentsCfg(BaseModel):
+    decide_mode: str = "efficient"  # efficient: LLM only for real choices | full: LLM decides every step
     max_steps_orchestrator: int = 40
     max_tool_calls_design: int = 6
     output_language: str = "auto"
