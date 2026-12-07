@@ -12,12 +12,15 @@ jobs:
   pipeline:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: src/aiqa/bench/samples/pipeline   # same folder as when the sample was tested
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with: { python-version: "3.12" }
-      - run: pip install ruff pytest
+      - run: pip install "ruff==0.17.6" pytest   # pinned: lint results must not change with new ruff releases
       - name: Lint
-        run: ruff check --isolated src/aiqa/bench/samples/pipeline
+        run: ruff check --isolated .
       - name: Test
-        run: python -m pytest -q -o addopts= -p no:cacheprovider --rootdir src/aiqa/bench/samples/pipeline src/aiqa/bench/samples/pipeline
+        run: python -m pytest -q -o addopts= -p no:cacheprovider --rootdir . .
