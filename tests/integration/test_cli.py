@@ -12,7 +12,8 @@ def test_cli_run_auto_reports_gate1_failure(ws, monkeypatch):
     monkeypatch.setattr(cli, "ws", lambda: ws)
     r = CliRunner().invoke(cli.app, ["run", str(SAMPLES / "requirements_v1.pdf"), "--auto"])
     assert r.exit_code == 2, r.output  # 'Session timeout' fails Gate 1 and CI never overrides
-    out = json.loads(r.output[r.output.index("{") : r.output.rindex("}") + 1])
+    start = r.output.index('{\n "run_id"')
+    out = json.loads(r.output[start : r.output.index("\n}", start) + 2])
     assert out["gate1_failed"] and out["cases"] > 0
 
 

@@ -8,7 +8,11 @@ on:
   workflow_dispatch:
     inputs:
       file: { description: "Requirements file in the repo", default: "samples/requirements_v1.pdf" }
-      model: { description: "Ollama model", default: "qwen2.5:3b" }
+      model:
+        description: "Ollama model (7b/8b: better answers, about 2x slower on GitHub's CPU)"
+        type: choice
+        options: ["qwen2.5:3b", "qwen2.5:7b", "llama3.1:8b"]
+        default: "qwen2.5:3b"
       max_stories: { description: "Use only the first N stories (0 = all)", default: "3" }
 
 permissions:
@@ -18,7 +22,7 @@ permissions:
 jobs:
   qa:
     runs-on: ubuntu-latest
-    timeout-minutes: 120   # a small model on a CPU is slow; never block a runner for 6 hours
+    timeout-minutes: 180   # models on a CPU are slow (7b ~2x of 3b); never block a runner for 6 hours
     services:
       ollama:
         image: ollama/ollama:latest

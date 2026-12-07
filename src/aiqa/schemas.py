@@ -79,6 +79,8 @@ class Rewrite(BaseModel):
 
 
 class TestStep(BaseModel):
+    __test__ = False  # not a pytest class
+
     action: str
     expected: str
 

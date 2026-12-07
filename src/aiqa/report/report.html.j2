@@ -17,7 +17,7 @@ table{border-collapse:collapse;width:100%;font-size:13px}th{text-align:left;bord
 <p class="mute">Run {{ r.run_id }} · {{ r.created }} · source {{ r.metrics.source }} v{{ r.metrics.version }}{% if r.signed_off_by %} · signed off by {{ r.signed_off_by }}{% endif %}</p>
 
 <h2>1 · Summary</h2>
-<div class="ai"><p>{{ r.summary.text }}</p><small>{% if r.summary.edited_by_person %}AI-generated, edited by a person{% else %}AI-generated ({{ r.summary.model }}), reviewed at sign-off{% endif %}</small></div>
+<div class="ai"><p>{{ r.summary.text }}</p><small>{% if r.summary.edited_by_person %}Edited by a person{% elif r.summary.replaced_reason %}Written by code, because {{ r.summary.replaced_reason }}{% else %}AI-generated ({{ r.summary.model }}), numbers checked against the metrics, reviewed at sign-off{% endif %}</small></div>
 <div class="kpi">
 <div><b>{{ 'Yes' if r.metrics.ready else 'No' }}</b>ready for test execution</div>
 <div><b>{{ r.metrics.approved }} / {{ r.metrics.stories }}</b>stories approved</div>
@@ -61,7 +61,7 @@ table{border-collapse:collapse;width:100%;font-size:13px}th{text-align:left;bord
 <h2>7 · Deviations and impediments</h2>
 {% if r.deviations %}<ul>{% for d in r.deviations %}<li>{{ d }}</li>{% endfor %}</ul>{% else %}<p class="mute">None.</p>{% endif %}
 
-<h2>8 · Remaining risks</h2><ul>{% for x in r.risks %}<li>{{ x }}</li>{% endfor %}</ul>
+<h2>8 · Remaining risks</h2><p class="mute">Derived from the metrics by code.</p><ul>{% for x in r.risks %}<li>{{ x }}</li>{% endfor %}</ul>
 
 <h2>9 · AI usage and audit trail</h2>
 <p class="mute">{{ r.usage }}</p>

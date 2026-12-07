@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from .. import checks
 from ..schemas import Requirement, TestCase
 from .base import ToolAgent
 from .review import STORY_FIELDS
@@ -87,8 +88,43 @@ class JudgeAgent(ToolAgent):
                             temperature=0.0,
                         ),
                     )
+            capped = code_checks()
             scores = [c.judge_score for c in self.cases if c.judge_score is not None]
-            return {"avg": round(sum(scores) / len(scores), 2) if scores else 0.0}
+            return {"avg": round(sum(scores) / len(scores), 2) if scores else 0.0, "capped_by_code": capped}
+
+        def cap(c: TestCase, limit: float, reason: str) -> None:
+            if c.judge_score is None or c.judge_score > limit:
+                c.judge_score = limit
+            note = f"code check: {reason} (max {limit:g})"
+            if note not in c.judge_notes:
+                c.judge_notes.append(note)
+
+        def code_checks() -> dict[str, int]:
+            """Safety net after the LLM: rules that reliably detect weak cases lower the score."""
+            own = self.req.text()
+            counts = {"vague": 0, "other_story": 0, "duplicate": 0}
+            earlier = [(x.id, f"{x.title} {x.inputs} {x.expected_result}") for x in self.existing]
+            for c in self.cases:
+                reason = checks.vague_expected(c.expected_result)
+                if reason:
+                    cap(c, 3.0, reason)
+                    counts["vague"] += 1
+                case_text = f"{c.title} {' '.join(c.preconditions)} {c.expected_result}"
+                rid = checks.other_story(case_text, c.expected_result, own, self.others)
+                if rid:
+                    cap(c, 2.0, f"belongs to another story? ({rid})")
+                    counts["other_story"] += 1
+                key = f"{c.title} {c.inputs} {c.expected_result}"
+                dup = next((cid for cid, e in earlier if checks.is_duplicate(key, e)), None)
+                if dup:
+                    cap(c, 2.0, f"duplicate of {dup}")
+                    c.status = (
+                        "rejected"  # a duplicate adds nothing: removed, not counted in the story's average
+                    )
+                    counts["duplicate"] += 1
+                    continue
+                earlier.append((c.id, key))
+            return counts
 
         def find_gaps() -> dict[str, Any]:
             have = {c.technique for c in self.cases}
@@ -101,11 +137,22 @@ class JudgeAgent(ToolAgent):
             "find_gaps": find_gaps,
         }
 
-    def judge(self, req: Requirement, cases: list[TestCase]) -> dict[str, Any]:
+    def judge(
+        self,
+        req: Requirement,
+        cases: list[TestCase],
+        others: dict[str, str] | None = None,
+        existing: list[TestCase] | None = None,
+    ) -> dict[str, Any]:
+        """others: {story id: text} of the other stories; existing: earlier live cases of this story."""
         self.req, self.cases = req, cases
+        self.others, self.existing = others or {}, existing or []
         self.loop({"story_id": req.id, "task": "judge test cases"})
+        if self.last("score_cases") is None:  # guardrail: scoring and code checks always run
+            self.call(self.tools(), "score_cases", why="Scoring always runs.")
         return {
             "avg": (self.last("score_cases") or {}).get("avg", 0.0),
+            "capped_by_code": (self.last("score_cases") or {}).get("capped_by_code", {}),
             "invalid": (self.last("validate_schema") or {}).get("invalid", []),
             "duplicates": (self.last("find_duplicates") or {}).get("duplicates", []),
         }
