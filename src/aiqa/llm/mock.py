@@ -15,52 +15,11 @@ import re
 from collections.abc import Callable
 from typing import Any
 
+from ..checks import VAGUE
 from .base import LLM
 
 Handler = Callable[[dict[str, Any]], dict[str, Any]]
 
-VAGUE = {
-    "en": [
-        "fast",
-        "quickly",
-        "quick",
-        "user-friendly",
-        "easy",
-        "easily",
-        "appropriate",
-        "some",
-        "several",
-        "as soon as possible",
-        "flexible",
-        "efficient",
-        "reasonable",
-        "adequate",
-        "normally",
-        "etc",
-        "intuitive",
-        "sufficient",
-        "many",
-        "large",
-        "simple",
-    ],
-    "de": [
-        "schnell",
-        "benutzerfreundlich",
-        "einfach",
-        "angemessen",
-        "einige",
-        "usw",
-        "möglichst",
-        "flexibel",
-        "effizient",
-        "normalerweise",
-        "zeitnah",
-        "intuitiv",
-        "ausreichend",
-        "viele",
-        "groß",
-    ],
-}
 STATE_WORDS = [
     "locked",
     "unlocked",
@@ -102,8 +61,8 @@ STORY_DE = re.compile(
     re.I,
 )
 SHALL = re.compile(
-    r"(?:The system|System|Das System|The application|Die Anwendung)\s+(?:shall|must|should|muss|soll)"
-    r"\s+(?P<goal>[^.\n]+)[.\n]",
+    r"(?:The|Das|Die|Der)\s+(?:system|application|portal|app|website|service|anwendung|portal|system|app)\s+"
+    r"(?:shall|must|should|muss|soll)\s+(?P<goal>[^.\n]+)[.\n]",
     re.I,
 )
 BULLET = re.compile(r"^\s*(?:[-•*–]|\d+[.)]|[a-z][.)])\s+(?P<t>.+)$")
@@ -128,14 +87,7 @@ def _tok(text: str) -> set[str]:
 
 
 # --------------------------------------------------------------------------- extraction
-def extract_stories(p: dict[str, Any]) -> dict[str, Any]:
-    text: str = p.get("section_text", "") + "\n"
-    title = p.get("heading") or ""
-    stories: list[dict[str, Any]] = []
-    m = STORY_EN.search(text) or STORY_DE.search(text)
-    shall = SHALL.search(text)
-    if not m and not shall:
-        return {"stories": []}
+def _parse_items(text: str) -> tuple[list[str], list[str]]:
     crit, rules, mode = [], [], None
     for line in text.splitlines():
         if AC_HEAD.match(line):
@@ -151,24 +103,41 @@ def extract_stories(p: dict[str, Any]) -> dict[str, Any]:
                 rules.append(re.sub(r"^(rule|regel)\s*:\s*", "", item, flags=re.I))
             else:
                 crit.append(item)
-    if m:
-        role, goal, benefit = m.group("role"), m.group("goal"), m.group("benefit") or ""
-        src = m.group(0).strip()
-    else:
-        role, goal, benefit, src = "", shall.group("goal"), "", shall.group(0).strip()  # type: ignore[union-attr]
-    prio = PRIO.search(text)
-    stories.append(
-        {
-            "title": title or goal[:60],
-            "role": role.strip(),
-            "goal": goal.strip(),
-            "benefit": benefit.strip(),
-            "acceptance_criteria": crit,
-            "business_rules": rules,
-            "priority": prio.group(2).capitalize() if prio else "",
-            "source_text": src,
-        }
-    )
+    return crit, rules
+
+
+def extract_stories(p: dict[str, Any]) -> dict[str, Any]:
+    """Every 'As a … I want …' (or 'Als … möchte ich …') starts a story; without one, each 'The system shall …'
+    at the start of a line does. The text up to the next story start belongs to that story."""
+    text: str = p.get("section_text", "") + "\n"
+    heading = p.get("heading") or ""
+    starts = sorted([*STORY_EN.finditer(text), *STORY_DE.finditer(text)], key=lambda m: m.start())
+    if not starts:
+        starts = [m for m in SHALL.finditer(text) if m.start() == 0 or text[m.start() - 1] == "\n"]
+    stories: list[dict[str, Any]] = []
+    for k, m in enumerate(starts):
+        end = starts[k + 1].start() if k + 1 < len(starts) else len(text)
+        segment = text[m.start() : end]
+        crit, rules = _parse_items(segment)
+        g = m.groupdict()
+        role, goal, benefit = (
+            (g.get("role") or "").strip(),
+            g["goal"].strip(),
+            (g.get("benefit") or "").strip(),
+        )
+        prio = PRIO.search(segment)
+        stories.append(
+            {
+                "title": heading if len(starts) == 1 and heading else goal[:60],
+                "role": role,
+                "goal": goal,
+                "benefit": benefit,
+                "acceptance_criteria": crit,
+                "business_rules": rules,
+                "priority": prio.group(2).capitalize() if prio else "",
+                "source_text": m.group(0).strip(),
+            }
+        )
     return {"stories": stories}
 
 

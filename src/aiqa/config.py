@@ -34,6 +34,7 @@ class RagCfg(BaseModel):
     chunk_tokens: int = 400
     overlap: float = 0.15
     match_threshold: float = 0.85
+    duplicate_threshold: float = 0.9
     min_recall_at_5: float = 0.8
     min_mrr: float = 0.6
 

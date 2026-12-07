@@ -21,6 +21,7 @@ rag:
   chunk_tokens: 400
   overlap: 0.15
   match_threshold: 0.85     # similarity for matching stories between PDF versions
+  duplicate_threshold: 0.9  # similarity above which the review reports a possible duplicate story
   min_recall_at_5: 0.8      # golden-set thresholds checked in CI
   min_mrr: 0.6
 

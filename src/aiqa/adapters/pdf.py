@@ -35,18 +35,72 @@ class Section:
         return "\n".join(self.lines)
 
 
+CID = re.compile(r"\(cid:\d+\)")
+PAGE_FOOTER = re.compile(r"\b(page|seite)\s+\d+(\s*(of|von)\s*\d+)?\s*$", re.I)
+STORY_LABELS = {"story", "user story", "requirement", "anforderung", "beschreibung", "description"}
+
+
+def _table_lines(rows: list[list[str | None]]) -> list[str]:
+    """A table as text lines: label/value rows become 'Label:' plus the value lines, other rows '- a | b'."""
+    out: list[str] = []
+    for row in rows:
+        cells = [str(c).strip() for c in row if c is not None and str(c).strip()]
+        if len(cells) == 2 and len(cells[0]) <= 30:
+            label, value = cells
+            if label.lower() not in STORY_LABELS:
+                out.append(f"{label}:")
+            out += value.splitlines()
+        elif cells:
+            out.append("- " + " | ".join(cells))
+    return out
+
+
+def _clean(line: str) -> str:
+    """Unmapped glyphs such as '(cid:127)' are usually bullets: make them a normal bullet."""
+    if CID.match(line.strip()):
+        return "• " + CID.sub("", line).strip()
+    return CID.sub("", line)
+
+
 def read_pages(path: str | Path) -> list[str]:
-    """Text of each page; tables are appended as '- cell | cell' lines."""
-    pages: list[str] = []
+    """Text of each page in reading order. Tables are read once (as label/value lines, at their position),
+    unmapped glyphs are repaired, and repeated headers/footers (e.g. 'Page 3') are removed."""
+    raw: list[list[str]] = []
     with pdfplumber.open(str(path)) as pdf:
         for page in pdf.pages:
-            text = page.extract_text() or ""
-            for table in page.extract_tables() or []:
-                for row in table:
-                    cells = [str(c).strip() for c in row if c and str(c).strip()]
-                    if cells:
-                        text += "\n- " + " | ".join(cells)
-            pages.append(text)
+            tables = page.find_tables()
+            boxes = [t.bbox for t in tables]
+
+            def outside(obj, boxes=boxes):
+                return not any(
+                    b[0] <= obj.get("x0", 0) <= b[2] and b[1] <= obj.get("top", 0) <= b[3] for b in boxes
+                )
+
+            items: list[tuple[float, str]] = [
+                (ln["top"], _clean(ln["text"])) for ln in page.filter(outside).extract_text_lines()
+            ]
+            for t in tables:
+                items += [(t.bbox[1] + k * 0.001, _clean(x)) for k, x in enumerate(_table_lines(t.extract()))]
+            raw.append([text for _, text in sorted(items, key=lambda x: x[0])])
+    # header/footer: a first or last line of a page that repeats (ignoring digits) on at least half of the pages,
+    # or a 'Page N' line. Only the edges of a page are considered, so repeated content such as
+    # "Acceptance criteria:" is never removed.
+    key = lambda ln: re.sub(r"\d+", "#", ln.strip())  # noqa: E731
+    counts: dict[str, int] = {}
+    for lines in raw:
+        for k in {key(ln) for ln in lines[:2] + lines[-2:]}:
+            counts[k] = counts.get(k, 0) + 1
+    repeated = {k for k, n in counts.items() if len(raw) >= 3 and n >= max(2, len(raw) // 2)}
+    pages = []
+    for lines in raw:
+        edges = set(range(min(2, len(lines)))) | set(range(max(0, len(lines) - 2), len(lines)))
+        pages.append(
+            "\n".join(
+                ln
+                for i, ln in enumerate(lines)
+                if not (i in edges and (key(ln) in repeated or PAGE_FOOTER.search(ln)))
+            )
+        )
     return pages
 
 
@@ -75,6 +129,7 @@ def split_sections(pages: list[str]) -> list[Section]:
     return [s for s in sections if s.lines]
 
 
+GENERIC_TITLE = re.compile(r"shall/must|\b(the system|das system|user story|requirement)\b", re.I)
 REQ_HINT = re.compile(
     r"\b(as an?|i want|shall|must|should|needs? to|can|acceptance|als|möchte|muss|soll|sollte|kann|akzeptanz|"
     r"requirement|anforderung)\b",
@@ -109,9 +164,13 @@ def read_pdf(
             seq += 1
             m = EXPLICIT_ID.search(sec.heading)
             rid = m.group(1) if m else f"REQ-{seq:03d}"
+            heading = re.sub(r"^\s*((\d+(\.\d+)*\.?|[A-Z]{2,6}-\d+:?)\s*)+", "", sec.heading).strip()
             title = re.sub(
-                r"^\s*(\d+(\.\d+)*\.?|[A-Z]{2,6}-\d+:?)\s*", "", st.get("title") or sec.heading
+                r"^\s*((\d+(\.\d+)*\.?|[A-Z]{2,6}-\d+:?)\s*)+", "", st.get("title") or sec.heading
             ).strip()
+            stories_here = len(out.get("stories", []))
+            if heading and (stories_here == 1 or GENERIC_TITLE.search(title) or len(title) < 4):
+                title = heading  # the document's own heading beats a title the model made up
             req = Requirement(
                 id=rid,
                 title=title or st.get("goal", "")[:60],

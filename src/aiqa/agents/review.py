@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from .. import checks
 from ..gates import SEV_PENALTY, score
 from ..schemas import Finding, Requirement, ReviewResult
 from .base import ToolAgent
@@ -24,18 +25,46 @@ STORY_FIELDS = {
 
 class ReviewAgent(ToolAgent):
     name = "review"
-    plan = ["checklist_review", "retrieve_context", "check_consistency"]
-    max_steps = 6
+    plan = ["rule_check", "find_similar_stories", "checklist_review", "retrieve_context", "check_consistency"]
+    max_steps = 8
 
-    def __init__(self, llm, store=None, log=None, mode: str = "efficient"):
+    def __init__(self, llm, store=None, log=None, mode: str = "efficient", dup_threshold: float = 0.9):
         super().__init__(llm, log, mode)
         self.store = store
+        self.dup_threshold = dup_threshold
         self.req: Requirement | None = None
 
     def tools(self):
         r = self.req
         assert r is not None
         story = r.model_dump(include=STORY_FIELDS)
+
+        def rule_check() -> dict[str, Any]:
+            return {
+                "findings": checks.requirement_findings(
+                    r.title, r.goal, r.acceptance_criteria, r.business_rules, r.benefit
+                )
+            }
+
+        def find_similar_stories() -> dict[str, Any]:
+            """Duplicates across stories (also across languages): dense search in the requirements index."""
+            if self.store is None:
+                return {"findings": []}
+            hits = self.store.search("requirements", r.text(), k=4, filters={"current": True}, mode="dense")
+            out = []
+            for h in hits:
+                if h.get("story_id") in (r.id, None) or h["score"] < self.dup_threshold:
+                    continue
+                out.append(
+                    {
+                        "type": "consistency",
+                        "severity": "major",
+                        "text": f"Possible duplicate of {h['story_id']} '{h.get('title', '')}' "
+                        f"(similarity {h['score']:.2f}).",
+                        "evidence": h.get("title", ""),
+                    }
+                )
+            return {"findings": out[:2]}
 
         def checklist_review() -> dict[str, Any]:
             return self.llm.complete_json("review.story", {"story": story})
@@ -53,6 +82,8 @@ class ReviewAgent(ToolAgent):
             return self.llm.complete_json("review.consistency", {"story": story, "context": ctx})
 
         return {
+            "rule_check": rule_check,
+            "find_similar_stories": find_similar_stories,
             "checklist_review": checklist_review,
             "retrieve_context": retrieve_context,
             "check_consistency": check_consistency,
@@ -61,9 +92,29 @@ class ReviewAgent(ToolAgent):
     def review(self, req: Requirement) -> ReviewResult:
         self.req = req
         self.loop({"story_id": req.id, "task": "checklist-based review"})
-        raw = (self.last("checklist_review") or {}).get("findings", []) + (
-            self.last("check_consistency") or {}
-        ).get("findings", [])
+        if self.last("rule_check") is None:  # guardrail: the rule check runs even if a model skipped it
+            self.call(self.tools(), "rule_check", why="Rule check always runs.")
+        rules = self.last("rule_check")["findings"]
+        terms = [f["evidence"].lower() for f in rules if f["type"] == "ambiguity"]
+        llm = (
+            (self.last("checklist_review") or {}).get("findings", [])
+            + (self.last("check_consistency") or {}).get("findings", [])
+            + (self.last("find_similar_stories") or {}).get("findings", [])
+        )
+
+        no_criteria = any(f["text"].startswith("No acceptance criteria") for f in rules)
+
+        def same_as_rule(f: dict[str, Any]) -> bool:  # the model reported what a rule already found
+            text = f"{f.get('evidence', '')} {f.get('text', '')}".lower()
+            if f.get("type") == "ambiguity" and any(t in text for t in terms):
+                return True
+            return (
+                no_criteria
+                and f.get("type") == "completeness"
+                and ("criteria" in text or "kriterien" in text)
+            )
+
+        raw = rules + [f for f in llm if isinstance(f, dict) and not same_as_rule(f)]
         findings: list[Finding] = []
         for f in raw:
             try:
@@ -76,7 +127,11 @@ class ReviewAgent(ToolAgent):
                 continue  # ignore malformed findings from a model
         if req.status == "incomplete" and not any(str(f.severity) == "critical" for f in findings):
             findings.append(
-                Finding(type="completeness", severity="critical", text="Story is incomplete after import.")
+                Finding(
+                    type="completeness",
+                    severity="critical",
+                    text="Story is incomplete after import (rule check).",
+                )
             )
         for f in findings:
             f.penalty = SEV_PENALTY[str(f.severity)]

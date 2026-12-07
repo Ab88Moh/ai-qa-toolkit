@@ -13,7 +13,13 @@ def test_review_agent_scores_vague_story_low(llm, store, reqs_v1):
     log = []
     rv = ReviewAgent(llm, store, log.append).review(by_title(reqs_v1, "Session timeout"))
     assert rv.score < 70 and {f.type for f in rv.findings} >= {"ambiguity", "testability"}
-    assert [s.action for s in log] == ["checklist_review", "retrieve_context", "check_consistency"]
+    assert [s.action for s in log] == [
+        "rule_check",
+        "find_similar_stories",
+        "checklist_review",
+        "retrieve_context",
+        "check_consistency",
+    ]
 
 
 def test_review_finds_conflict_with_domain_document(llm, store, reqs_v1):

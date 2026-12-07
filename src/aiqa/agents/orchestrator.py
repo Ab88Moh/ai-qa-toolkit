@@ -128,7 +128,7 @@ class Orchestrator:
 
     # ------------------------------------------------------------------ automatic steps
     def _do_review(self, s: RunState) -> None:
-        agent = ReviewAgent(self.llm, self.store, self._log(s), self.mode)
+        agent = ReviewAgent(self.llm, self.store, self._log(s), self.mode, self.s.rag.duplicate_threshold)
         for r in s.active_reqs():
             if r.id not in s.reviews:
                 s.reviews[r.id] = rv = agent.review(r)
@@ -173,8 +173,20 @@ class Orchestrator:
                 c for c in s.cases if c.req_id == rid and c.judge_score is None and c.status == "proposed"
             ]
             if mine:
-                out = agent.judge(s.req(rid), mine)
-                self._note(s, "judge", "score", f"{rid}: average {out['avg']}/5 over {len(mine)} cases")
+                others = {r.id: r.text() for r in s.active_reqs() if r.id != rid}
+                existing = [
+                    c
+                    for c in s.cases
+                    if c.req_id == rid
+                    and c.judge_score is not None
+                    and c.status in ("proposed", "kept", "edited")
+                ]
+                out = agent.judge(s.req(rid), mine, others, existing)
+                capped = {k: v for k, v in out["capped_by_code"].items() if v}
+                extra = f", capped by code checks: {capped}" if capped else ""
+                self._note(
+                    s, "judge", "score", f"{rid}: average {out['avg']}/5 over {len(mine)} cases{extra}"
+                )
         s.judged = True
 
     def _do_gate2(self, s: RunState) -> None:
@@ -195,7 +207,8 @@ class Orchestrator:
                     c.judge_notes.append("Replaced in retry.")
             cases, why = agent.design(s.req(rid), s.cases, feedback=feedback)
             s.cases += cases
-            s.design_rationale.setdefault(rid, []).extend(why)
+            known = s.design_rationale.setdefault(rid, [])
+            known += [w for w in why if w not in known]  # each technique reason once
         s.judged, s.gate2 = False, None
 
     def _do_report(self, s: RunState) -> None:

@@ -1,0 +1,71 @@
+# Measures a model against the answer key of the extended sample (32 stories with planted errors).
+# Result: a table in the run summary plus evaluation.json / evaluation.txt as artifact.
+name: Evaluate
+
+on:
+  workflow_dispatch:
+    inputs:
+      model:
+        description: "Ollama model (7b/8b: better answers, about 2x slower)"
+        type: choice
+        options: ["qwen2.5:3b", "qwen2.5:7b", "llama3.1:8b"]
+        default: "qwen2.5:3b"
+      stage:
+        description: "review = extraction, review, Gate 1 (about 1 hour with 3b) · full = whole pipeline (several hours)"
+        type: choice
+        options: ["review", "full"]
+        default: "review"
+      version2:
+        description: "Also evaluate the impact analysis with version 2"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  evaluate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    services:
+      ollama:
+        image: ollama/ollama:latest
+        ports: ["11434:11434"]
+    env:
+      AIQA_PROVIDER: ollama
+      AIQA_MODEL: ${{ inputs.model }}
+      AIQA_OLLAMA_URL: http://localhost:11434
+      AIQA_EMBEDDER: fastembed
+      AIQA_DATA: data
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: { python-version: "3.12", cache: pip }
+      - run: pip install -e .
+      - name: Pull the model
+        run: |
+          curl -s http://localhost:11434/api/pull -d "{\"name\": \"$AIQA_MODEL\"}" | tail -1
+      - name: Index the knowledge base
+        run: aiqa index
+      - name: Evaluate against the answer key
+        run: |
+          V2=""
+          if [ "${{ inputs.version2 }}" = "true" ]; then V2="--v2 samples/banking_requirements_v2.pdf"; fi
+          aiqa evaluate samples/banking_requirements_v1.pdf --stage "${{ inputs.stage }}" $V2 --json evaluation.json | tee evaluation.txt
+      - name: Write the summary
+        if: always()
+        run: |
+          {
+            echo "### Evaluation: ${{ inputs.model }}, stage ${{ inputs.stage }}"
+            echo '```'
+            sed -n '/^Evaluation of/,$p' evaluation.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: evaluation-${{ inputs.stage }}
+          path: |
+            evaluation.json
+            evaluation.txt

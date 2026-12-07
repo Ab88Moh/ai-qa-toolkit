@@ -132,6 +132,26 @@ def bench(
     typer.echo(r["explanation"])
 
 
+@app.command("evaluate")
+def evaluate_cmd(
+    file: Path = typer.Argument(Path("samples/banking_requirements_v1.pdf")),
+    catalog: Path = typer.Option(Path("samples/banking_catalog.yaml"), help="Answer key"),
+    stage: str = typer.Option("review", help="review (extraction, review, Gate 1) or full (whole pipeline)"),
+    v2: Path = typer.Option(None, help="Version 2 of the document: also evaluate the impact analysis"),
+    json_out: Path = typer.Option(None, "--json", help="Also write the result as JSON"),
+    min_detection: float = typer.Option(0.0, help="Exit 1 if the defect detection percentage is lower"),
+) -> None:
+    """Run the pipeline on a sample with planted errors and compare the result with its answer key."""
+    from .evaluate import evaluate, render
+
+    res = evaluate(ws(), file, catalog, stage, v2, progress=lambda m: typer.echo(f"  {m}"))
+    typer.echo(render(res))
+    if json_out:
+        json_out.write_text(json.dumps(res, indent=1, ensure_ascii=False), encoding="utf-8")
+    if res["defects"]["detection_percentage"] < min_detection:
+        raise typer.Exit(1)
+
+
 @app.command("rag-eval")
 def rag_eval(
     golden: Path = Path("tests/golden/rag_queries.yaml"), file: Path = Path("samples/requirements_v1.pdf")

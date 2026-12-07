@@ -1,0 +1,317 @@
+"""Evaluate a pipeline run against an answer key (samples/banking_catalog.yaml).
+
+It measures what was found and what was missed: extraction (stories, criteria, IDs, headers/footers), planted
+requirement defects (defect detection percentage per layer), Gate 1 decisions, and optionally test design
+(boundary values, techniques) and the impact analysis of version 2. Nothing here is asserted: it is a measurement,
+so different models (mock, qwen2.5:3b, qwen2.5:7b) can be compared on the same oracle.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+from . import checks, decisions
+from .agents.orchestrator import allowed_steps
+from .schemas import Requirement
+
+KEYWORDS = {
+    "placeholder": r"tbd|placeholder|platzhalter|open point|offen",
+    "contradicts_domain": r"contradict|conflict|inconsisten|differ|widerspr|policy|richtlinie",
+    "internal_contradiction": r"contradict|conflict|inconsisten|widerspr|both .* and|exactly",
+    "and_or": r"and/or|und/oder",
+    "compound": r"split|multiple|several|compound|separate|more than one|mehrere|aufteil",
+    "implementation_detail": r"implementation|technical|technolog|design|mysql|trigger|database|solution",
+    "untestable": r"measur|testab|verif|wcag|objective",
+    "missing_unit": r"unit|currency|einheit|währung|eur",
+    "mixed_language": r"language|sprache",
+    "missing_role": r"role|as a|rolle|actor|user type",
+    "missing_benefit": r"benefit|so that|nutzen|damit|value",
+    "duplicate": r"duplicate|similar|doppel|redundant|same requirement",
+}
+
+
+def _text(f: Any) -> str:
+    return f"{f.type} {f.text} {f.evidence}".lower()
+
+
+def detect(defect: dict[str, Any], req: Requirement, findings: list[Any]) -> tuple[bool, str]:
+    """Was a planted defect reported? Returns (found, which layer found it: rules or model)."""
+    t = defect["type"]
+    hits: list[Any] = []
+    if t in ("vague_en", "vague_de"):
+        terms = [w.strip(" '") for w in re.split(r",|\s", defect.get("note", "")) if w.strip(" '")]
+        hits = [f for f in findings if f.type == "ambiguity" and any(w.lower() in _text(f) for w in terms)]
+    elif t == "missing_ac":
+        if req.status == "incomplete" or not req.acceptance_criteria:
+            hits = [f for f in findings if f.type == "completeness"] or ["status"]
+    elif t == "untestable":
+        hits = [f for f in findings if f.type == "testability" or re.search(KEYWORDS[t], _text(f))]
+    elif t in ("contradicts_domain", "internal_contradiction"):
+        hits = [
+            f
+            for f in findings
+            if (f.type == "consistency" or re.search(KEYWORDS[t], _text(f)))
+            and "duplicate" not in _text(f)
+            and "language" not in _text(f)
+        ]
+    else:
+        hits = [f for f in findings if re.search(KEYWORDS.get(t, r"$^"), _text(f))]
+    if not hits:
+        return False, ""
+    layer = "rules" if any(isinstance(h, str) or "(rule check)" in h.text for h in hits) else "model"
+    return True, layer
+
+
+def match(
+    catalog: list[dict[str, Any]], reqs: list[Requirement], minimum: float = 0.6
+) -> dict[str, Requirement]:
+    """Catalog key → extracted story, by the share of the catalog sentence's words found in the story text."""
+    pairs = sorted(
+        (
+            (checks.overlap(c["sentence"], r.text() + " " + r.source.text), c["key"], r.id)
+            for c in catalog
+            for r in reqs
+        ),
+        reverse=True,
+    )
+    by_id = {r.id: r for r in reqs}
+    out: dict[str, Requirement] = {}
+    used: set[str] = set()
+    for score, key, rid in pairs:
+        if score >= minimum and key not in out and rid not in used:
+            out[key] = by_id[rid]
+            used.add(rid)
+    return out
+
+
+def _numbers(text: str) -> set[float]:
+    return {float(n.replace(",", ".")) for n in re.findall(r"-?\d+(?:[.,]\d+)?", text)}
+
+
+def evaluate(
+    ws: Any,
+    pdf: str | Path,
+    catalog_path: str | Path,
+    stage: str = "review",
+    v2_pdf: str | Path | None = None,
+    progress: Callable[[str], None] | None = None,
+) -> dict[str, Any]:
+    say = progress or (lambda m: None)
+    cat = yaml.safe_load(Path(catalog_path).read_text(encoding="utf-8"))
+    stories = cat["stories"]
+    say(f"import {Path(pdf).name}")
+    s = ws.import_file(pdf, progress=say)
+    ws.confirm(s, "evaluation")
+    orch = ws.orchestrator(lambda st: say(f"{st.agent:13} {st.action:28} {st.summary}"[:160]))
+    if stage == "review":
+        while allowed_steps(s, ws.settings.gates.max_retries)[0] in ("review", "gate1"):
+            step = allowed_steps(s, ws.settings.gates.max_retries)[0]
+            getattr(orch, f"_do_{step}")(s)
+        s.save(ws.data)
+    else:
+        point = orch.run(s)
+        while point not in ("sign_off", "finish"):
+            {
+                "approve_changes": lambda: decisions.approve_changes(s, "evaluation"),
+                "gate1_review": lambda: decisions.gate1_done(s, "evaluation"),
+                "gate2_review": lambda: decisions.gate2_done(
+                    s, ws.settings.gates.gate2_min_judge, "evaluation"
+                ),
+            }[point]()
+            point = orch.run(s)
+
+    found = match(stories, s.requirements)
+    res: dict[str, Any] = {
+        "document": Path(pdf).name,
+        "stage": stage,
+        "run_id": s.run_id,
+        "model": f"{ws.llm.name}:{ws.llm.model}",
+        "llm_calls": ws.llm.usage.calls,
+    }
+
+    # ------------------------------------------------------------------ extraction
+    expected_titles = {c["key"]: c["title"] for c in stories}
+    noise = [
+        r.id
+        for r in s.requirements
+        if any(re.search(r"\bpage \d+|confidential", c, re.I) for c in r.acceptance_criteria)
+    ]
+    ac_wrong = [
+        k
+        for k, r in found.items()
+        if len(r.acceptance_criteria) != len(next(c for c in stories if c["key"] == k)["ac"])
+    ]
+    ids_ok = all(found[c["key"]].id == c["id"] for c in stories if c.get("id") and c["key"] in found)
+    res["extraction"] = {
+        "expected": len(stories),
+        "extracted": len(s.requirements),
+        "matched": len(found),
+        "missing": [f"{k} {expected_titles[k]}" for k in expected_titles if k not in found],
+        "extra": [f"{r.id} {r.title}" for r in s.requirements if r not in found.values()],
+        "criteria_count_wrong": ac_wrong,
+        "header_footer_in_criteria": noise,
+        "explicit_ids_kept": ids_ok,
+    }
+
+    # ------------------------------------------------------------------ defects and Gate 1
+    rows, by_layer = [], {}
+    gate_ok = gate_total = 0
+    for c in stories:
+        r = found.get(c["key"])
+        findings = s.reviews[r.id].findings if r and r.id in s.reviews else []
+        for d in c["defects"]:
+            hit, layer = detect(d, r, findings) if r else (False, "")
+            rows.append(
+                {
+                    "story": c["key"],
+                    "title": c["title"],
+                    "defect": d["type"],
+                    "expected_layer": d["layer"],
+                    "found": hit,
+                    "found_by": layer,
+                }
+            )
+            b = by_layer.setdefault(d["layer"], [0, 0])
+            b[0] += hit
+            b[1] += 1
+        if r and s.gate1 and c["gate1"] in ("pass", "fail"):
+            gate_total += 1
+            actual = "pass" if r.id in s.gate1.passed_ids else "fail"
+            gate_ok += actual == c["gate1"]
+            if actual != c["gate1"]:
+                rows.append(
+                    {
+                        "story": c["key"],
+                        "title": c["title"],
+                        "defect": f"gate1 expected {c['gate1']}",
+                        "expected_layer": "-",
+                        "found": False,
+                        "found_by": f"actual {actual}",
+                    }
+                )
+    total = sum(b[1] for b in by_layer.values())
+    res["defects"] = {
+        "planted": total,
+        "found": sum(b[0] for b in by_layer.values()),
+        "detection_percentage": round(100 * sum(b[0] for b in by_layer.values()) / total, 1)
+        if total
+        else 0.0,
+        "by_expected_layer": {k: f"{v[0]}/{v[1]}" for k, v in sorted(by_layer.items())},
+        "gate1_correct": f"{gate_ok}/{gate_total}",
+        "rows": rows,
+    }
+
+    # ------------------------------------------------------------------ test design
+    if stage == "full":
+        live = [c for c in s.cases if c.status in ("kept", "edited", "proposed")]
+        design = []
+        for c in stories:
+            r = found.get(c["key"])
+            if not r or not c["boundaries"] or r.id not in s.approved_ids:
+                continue
+            values: set[float] = set()
+            for tc in (x for x in live if x.req_id == r.id):
+                values |= _numbers(f"{tc.title} {tc.inputs}")
+            hit = [b for b in c["boundaries"] if float(b) in values]
+            design.append(
+                {
+                    "story": c["key"],
+                    "expected": c["boundaries"],
+                    "found": hit,
+                    "techniques_used": sorted({x.technique for x in live if x.req_id == r.id}),
+                }
+            )
+        exp = sum(len(d["expected"]) for d in design)
+        res["design"] = {
+            "boundary_coverage": f"{sum(len(d['found']) for d in design)}/{exp}",
+            "stories": design,
+        }
+
+    # ------------------------------------------------------------------ version 2
+    if v2_pdf:
+        say(f"import {Path(v2_pdf).name} as version 2")
+        s2 = ws.import_file(v2_pdf, previous=s, progress=say)
+        rep = s2.change_report
+        kinds = {x["id"]: "changed" for x in rep["changed"]} | {
+            x["id"]: "editorial" for x in rep["editorial"]
+        }
+        kinds |= {i: "unchanged" for i in rep["unchanged"]} | {i: "deleted" for i in rep["deleted"]}
+        v2rows, ok, split_deleted = [], 0, 0
+        for c in stories:
+            r = found.get(c["key"])
+            if not r:
+                continue
+            actual = kinds.get(r.id, "?")
+            # a split story is fine as 'changed' (+1 added) or as 'deleted' (+2 added: both parts are new)
+            accepted = {"changed", "deleted"} if c["v2"] == "split" else {c["v2"]}
+            ok += actual in accepted
+            split_deleted += c["v2"] == "split" and actual == "deleted"
+            v2rows.append(
+                {
+                    "story": c["key"],
+                    "title": c["title"],
+                    "expected": c["v2"],
+                    "actual": actual,
+                    "ok": actual in accepted,
+                }
+            )
+        res["impact"] = {
+            "correct": f"{ok}/{len(v2rows)}",
+            "added_expected": len(cat.get("v2_added", [])) + split_deleted,
+            "added_actual": len(rep["added"]),
+            "suspect_cases": len(rep["suspect_cases"]),
+            "rows": [x for x in v2rows if not x["ok"]],
+        }
+    return res
+
+
+def render(res: dict[str, Any]) -> str:
+    e, d = res["extraction"], res["defects"]
+    lines = [
+        f"Evaluation of {res['document']} · stage {res['stage']} · {res['model']} · {res['llm_calls']} LLM calls",
+        "",
+        f"Extraction: {e['matched']}/{e['expected']} stories matched, {e['extracted']} extracted",
+        f"  missing: {', '.join(e['missing']) or '-'}",
+        f"  extra (not in the answer key): {', '.join(e['extra']) or '-'}",
+        f"  wrong number of criteria: {', '.join(e['criteria_count_wrong']) or '-'}",
+        f"  header/footer text in criteria: {', '.join(e['header_footer_in_criteria']) or '-'}",
+        f"  explicit IDs kept: {'yes' if e['explicit_ids_kept'] else 'no'}",
+        "",
+        f"Requirement defects: {d['found']}/{d['planted']} found = {d['detection_percentage']}% "
+        f"(defect detection percentage)",
+        "  by expected layer: " + ", ".join(f"{k} {v}" for k, v in d["by_expected_layer"].items()),
+        f"  Gate 1 decisions as expected: {d['gate1_correct']}",
+        "",
+        f"  {'story':5} {'title':26} {'defect / check':26} {'layer':6} result",
+    ]
+    for r in d["rows"]:
+        mark = (
+            f"found ({r['found_by']})"
+            if r["found"]
+            else ("MISSED" if r["expected_layer"] != "-" else r["found_by"])
+        )
+        lines.append(
+            f"  {r['story']:5} {r['title'][:26]:26} {r['defect'][:26]:26} {r['expected_layer']:6} {mark}"
+        )
+    if "design" in res:
+        lines += ["", f"Test design: boundary values found {res['design']['boundary_coverage']}"]
+        lines += [
+            f"  {x['story']}: expected {x['expected']}, found {x['found']}" for x in res["design"]["stories"]
+        ]
+    if "impact" in res:
+        i = res["impact"]
+        lines += [
+            "",
+            f"Impact analysis v2: {i['correct']} stories classified as expected, "
+            f"added {i['added_actual']} (expected {i['added_expected']}), suspect test cases {i['suspect_cases']}",
+        ]
+        lines += [
+            f"  {x['story']} {x['title'][:26]}: expected {x['expected']}, actual {x['actual']}"
+            for x in i["rows"]
+        ]
+    return "\n".join(lines)
