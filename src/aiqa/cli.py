@@ -116,6 +116,13 @@ def bench(
 ) -> None:
     """Benchmark the tools of one group and print the ranking."""
     r = ws().benchmark(group, experimental)
+    if not r["comparison"]:
+        for m in r["measured"]:
+            x = m["raw"]
+            typer.echo(
+                f"{m['tool']:16} measured: {x['seconds']} s, CPU {x['cpu_seconds']} s, "
+                f"{x['peak_mb']} MB, quality {x['quality']}"
+            )
     for x in r["ranking"]:
         typer.echo(
             f"{x['tool']:16} {x['total']:5.1f}  " + "  ".join(f"{k} {v:5.1f}" for k, v in x["scores"].items())

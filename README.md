@@ -122,6 +122,10 @@ Weights (in `aiqa.yaml`): **quality 40 %, speed 25 %, cost 20 %, effort 15 %**. 
 | LLM models | Ollama models (qwen2.5, llama3.1, mistral) | ready in CI / Codespaces (needs Ollama) |
 | CI/CD | GitHub Actions (times `bench-pipeline.yml` via the API, 1 run), Jenkins, GitLab Runner | GitHub Actions ready; Jenkins/GitLab skipped until their setup files exist in `bench/ci/` |
 
+Speed, cost and effort are scored **relative to the best measured candidate**, so a ranking needs **at least 2 measured candidates**. With only one, the result says "no comparison possible" and shows the raw measurements instead of scores.
+
+**Timing GitHub Actions** includes GitHub's queue time and up to 10 seconds of polling delay. It is good enough to compare tools that take minutes, not to separate differences of a few seconds.
+
 Candidates whose tools or setup files are missing are **skipped and listed with the reason**, never estimated. Slow candidates (a GitHub run, an Ollama model) are measured **once** and reused if the agent re-runs the group because of noisy timings. On a 4 GB PC, start benchmarks from the GUI on **GitHub Actions** (`benchmark.yml`) and load the result file.
 
 ## Testing the toolkit itself

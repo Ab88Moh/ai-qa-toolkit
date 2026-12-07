@@ -457,7 +457,21 @@ def page_bench() -> None:
     ):
         st.session_state["bench"] = json.loads(saved[-1].read_text())
     res = st.session_state.get("bench")
-    if res and res.get("ranking") is not None:
+    if res and res.get("ranking") is not None and res.get("comparison", True) is False:
+        st.warning(res.get("explanation", "No comparison possible."))
+        if res.get("measured"):
+            st.dataframe(
+                pd.DataFrame(
+                    [
+                        {"tool": m["tool"], **{k: v for k, v in m["raw"].items() if k != "quality_detail"}}
+                        for m in res["measured"]
+                    ]
+                ),
+                hide_index=True,
+            )
+        for x in res.get("skipped", []):
+            st.caption(f"Skipped {x['tool']}: {x['reason']}")
+    elif res and res.get("ranking") is not None:
         st.subheader(f"Recommendation: {res.get('recommendation')}")
         df = pd.DataFrame([{"tool": x["tool"], "total": x["total"], **x["scores"]} for x in res["ranking"]])
         if not df.empty:

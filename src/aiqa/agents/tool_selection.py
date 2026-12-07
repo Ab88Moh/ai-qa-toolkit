@@ -11,6 +11,17 @@ from ..llm.mock import tool_selection_decide
 from .base import ToolAgent
 
 
+def no_comparison(measured: list[dict[str, Any]]) -> str:
+    if not measured:
+        return "No candidate could be measured: no comparison possible."
+    m = measured[0]
+    ok = "succeeded" if m["raw"]["quality"] >= 100 else f"quality {m['raw']['quality']}"
+    return (
+        f"Only 1 candidate measured ({m['tool']}: {m['raw']['seconds']} s, {ok}): no comparison possible. "
+        "Relative scores and a ranking need at least 2 measured candidates."
+    )
+
+
 class ToolSelectionAgent(ToolAgent):
     name = "tool_selection"
     decide_task = "tool_selection.decide"
@@ -61,10 +72,16 @@ class ToolSelectionAgent(ToolAgent):
             }
 
         def rank() -> dict[str, Any]:
-            self.ranking = runner.score(self.result["measured"], b.weights)
+            measured = self.result["measured"]
+            if len(measured) < 2:  # scores are relative to the best candidate: one candidate is no comparison
+                self.ranking = []
+                return {"order": [], "note": no_comparison(measured)}
+            self.ranking = runner.score(measured, b.weights)
             return {"order": [(r["tool"], r["total"]) for r in self.ranking]}
 
         def explain() -> dict[str, Any]:
+            if not self.ranking:
+                return {"explanation": no_comparison(self.result["measured"]), "doc_notes": {}}
             docs = self.last("retrieve_tool_docs", [])
             return self.llm.complete_json(
                 "tool_selection.explain", {"group": self.group, "ranking": self.ranking, "docs": docs}
@@ -86,6 +103,8 @@ class ToolSelectionAgent(ToolAgent):
             "task": self.result.get("task", ""),
             "weights": self.settings.benchmark.weights,
             "ranking": self.ranking,
+            "comparison": bool(self.ranking),
+            "measured": [{"tool": m["tool"], "raw": m["raw"]} for m in self.result.get("measured", [])],
             "skipped": self.result.get("skipped", []),
             "recommendation": self.ranking[0]["tool"] if self.ranking else None,
             "explanation": exp.get("explanation", ""),

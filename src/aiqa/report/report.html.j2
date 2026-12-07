@@ -48,7 +48,10 @@ table{border-collapse:collapse;width:100%;font-size:13px}th{text-align:left;bord
 {% for c in cases %}<tr><td>{{ c.id }}</td><td>{{ c.technique }}</td><td>{{ c.title }}</td><td>{{ c.expected_result }}</td><td>{{ c.judge_score }}</td></tr>{% endfor %}</table>
 
 <h2>6 · Tool selection</h2>
-{% if r.tool_selection %}<p>{{ r.tool_selection.explanation }}</p><table><tr><th>Tool</th><th>Total</th><th>Quality</th><th>Speed</th><th>Cost</th><th>Effort</th></tr>
+{% if r.tool_selection and r.tool_selection.comparison is defined and not r.tool_selection.comparison %}<p class="warn">{{ r.tool_selection.explanation }}</p>
+<table><tr><th>Tool</th><th>Seconds</th><th>CPU s</th><th>Peak MB</th><th>Quality</th></tr>
+{% for m in r.tool_selection.measured %}<tr><td>{{ m.tool }}</td><td>{{ m.raw.seconds }}</td><td>{{ m.raw.cpu_seconds }}</td><td>{{ m.raw.peak_mb }}</td><td>{{ m.raw.quality }}</td></tr>{% endfor %}</table>
+{% elif r.tool_selection %}<p>{{ r.tool_selection.explanation }}</p><table><tr><th>Tool</th><th>Total</th><th>Quality</th><th>Speed</th><th>Cost</th><th>Effort</th></tr>
 {% for x in r.tool_selection.ranking %}<tr><td>{{ x.tool }}</td><td>{{ '%.0f' % x.total }}</td><td>{{ '%.0f' % x.scores.quality }}</td><td>{{ '%.0f' % x.scores.speed }}</td><td>{{ '%.0f' % x.scores.cost }}</td><td>{{ '%.0f' % x.scores.effort }}</td></tr>{% endfor %}</table>
 <p class="mute">All scores measured; documentation used only for explanations.</p>{% else %}<p class="mute">No benchmark in this run.</p>{% endif %}
 

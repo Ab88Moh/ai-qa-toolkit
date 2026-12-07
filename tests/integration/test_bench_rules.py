@@ -95,3 +95,29 @@ def test_github_candidate_times_bench_pipeline_not_ci(monkeypatch):
     monkeypatch.setattr(time, "sleep", lambda s: None)
     assert gh_actions.main() == 0
     assert all("/workflows/bench-pipeline.yml/" in u for u in urls) and not any("ci.yml" in u for u in urls)
+
+
+def test_single_candidate_gives_no_ranking(monkeypatch, settings):
+    from aiqa.agents.tool_selection import ToolSelectionAgent
+    from aiqa.llm.mock import MockLLM
+
+    def fake_run(c, timeout=900):
+        return {"seconds": 2.0, "cpu_seconds": 0.2, "peak_mb": 20.0, "rc": 0, "stdout": "", "stderr": ""}
+
+    monkeypatch.setattr(runner, "run_once", fake_run)
+    monkeypatch.setitem(
+        GROUPS,
+        "solo",
+        {
+            "task": "t",
+            "truth": "exit",
+            "candidates": [
+                Candidate("only-tool", ["x"], "exit_code"),
+                Candidate("missing", ["x"], "exit_code", needs=["file:nope.yml"]),
+            ],
+        },
+    )
+    res = ToolSelectionAgent(MockLLM(), settings).select("solo")
+    assert res["comparison"] is False and res["ranking"] == [] and res["recommendation"] is None
+    assert "no comparison possible" in res["explanation"] and res["measured"][0]["tool"] == "only-tool"
+    assert res["skipped"][0]["tool"] == "missing"
