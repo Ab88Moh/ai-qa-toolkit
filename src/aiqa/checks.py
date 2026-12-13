@@ -230,16 +230,18 @@ def quantities(text: str) -> list[tuple[str, float, set[str]]]:
     ahead ('at least 8 and at most 64 characters' gives 8 and 64 characters). Section numbers such as
     '## 1 Login protection' are ignored."""
     text = re.sub(r"#+\s*\d+(\.\d+)*", " ", text.lower())
-    tokens = re.findall(r"\d+(?:[.,]\d+)?|[\w€äöüß]+", text)
     out = []
-    for k, tok in enumerate(tokens):
-        if not re.fullmatch(r"\d+(?:[.,]\d+)?", tok):
-            continue
-        for d, w in enumerate(tokens[k + 1 : k + 7]):
-            if w in UNITS:
-                topic = _content(tokens[max(0, k - 5) : k] + tokens[k + 1 : k + 2 + d + 3])
-                out.append((UNITS[w], float(tok.replace(",", ".")), topic))
-                break
+    # topic words come from the same sentence only ('0.01' and '0,01' are not sentence ends)
+    for sentence in re.split(r"\n|[.;!?](?=\s|$)", text):
+        tokens = re.findall(r"\d+(?:[.,]\d+)?|[\w€äöüß]+", sentence)
+        for k, tok in enumerate(tokens):
+            if not re.fullmatch(r"\d+(?:[.,]\d+)?", tok):
+                continue
+            for d, w in enumerate(tokens[k + 1 : k + 7]):
+                if w in UNITS:
+                    topic = _content(tokens[max(0, k - 5) : k] + tokens[k + 1 : k + 2 + d + 3])
+                    out.append((UNITS[w], float(tok.replace(",", ".")), topic))
+                    break
     return out
 
 

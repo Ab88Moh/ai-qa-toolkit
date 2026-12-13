@@ -22,9 +22,11 @@ LIVE = ("kept", "edited", "proposed")
 
 
 def traceability(s: RunState) -> list[dict[str, Any]]:
+    """Story → test condition → test case (three levels, ISTQB 1.4.4)."""
     rows = []
     for r in s.active_reqs():
         cases = [c for c in s.cases if c.req_id == r.id]
+        conds = s.conditions_for(r.id)
         rows.append(
             {
                 "req_id": r.id,
@@ -35,9 +37,39 @@ def traceability(s: RunState) -> list[dict[str, Any]]:
                 "suspect": [c.id for c in cases if c.status == "suspect"],
                 "obsolete": [c.id for c in cases if c.status == "obsolete"],
                 "techniques": sorted({c.technique for c in cases if c.status in LIVE}),
+                "conditions": [
+                    {
+                        "id": k.id,
+                        "title": k.title,
+                        "cases": [c.id for c in s.cases if k.id in c.condition_ids and c.status in LIVE],
+                    }
+                    for k in conds
+                ],
+                "suspect_conditions": [
+                    k.id for k in s.conditions if r.id in k.req_ids and k.status == "suspect"
+                ],
             }
         )
     return rows
+
+
+def conditions_table(s: RunState) -> list[dict[str, Any]]:
+    live = [c for c in s.cases if c.status in LIVE]
+    return [
+        {
+            "id": k.id,
+            "title": k.title,
+            "stories": k.req_ids,
+            "priority": k.priority,
+            "reason": k.reason,
+            "status": k.status,
+            "techniques": sorted({c.technique for c in live if k.id in c.condition_ids}),
+            "cases": [c.id for c in live if k.id in c.condition_ids],
+            "notes": k.notes,
+        }
+        for k in s.conditions
+        if k.status != "proposed" or not s.conditions_approved
+    ]
 
 
 def metrics(s: RunState, settings: Settings) -> dict[str, Any]:
@@ -51,11 +83,16 @@ def metrics(s: RunState, settings: Settings) -> dict[str, Any]:
     judge_avg = sum(scores) / len(scores) if scores else 0.0
     not_approved = [r.id for r in s.active_reqs() if r.id not in approved]  # e.g. stuck at Gate 1
     gate2_failed = list(s.gate2.failed_ids) if s.gate2 else []
+    conds = [k for k in s.live_conditions() if any(r in approved for r in k.req_ids)]
+    linked = {cid for c in live for cid in c.condition_ids}
+    open_conditions = [k.id for k in conds if k.id not in linked]
+    with_conditions = [rid for rid in approved if s.conditions_for(rid)]
     ready = (
         bool(approved)
         and not not_approved
         and not gate2_failed
         and coverage == 1.0
+        and not open_conditions
         and judge_avg >= settings.gates.gate2_min_judge
     )
     capped = Counter()
@@ -84,6 +121,14 @@ def metrics(s: RunState, settings: Settings) -> dict[str, Any]:
         "rewrites_accepted": sum(
             1 for d in s.decisions if d.point == "gate1" and d.action in ("accept_rewrite", "edit")
         ),
+        "conditions_total": len(conds),
+        "conditions_shared": sum(len(k.req_ids) > 1 for k in conds),
+        "conditions_by_priority": dict(Counter(k.priority for k in conds)),
+        "conditions_removed": sum(k.status == "removed" for k in s.conditions),
+        "conditions_edited": sum(k.status == "edited" for k in s.conditions),
+        "story_condition_coverage": len(with_conditions) / len(approved) if approved else 0.0,
+        "condition_coverage": (len(conds) - len(open_conditions)) / len(conds) if conds else 0.0,
+        "open_conditions": open_conditions,
         "cases_total": len(s.cases),
         "cases_kept": len(live),
         "cases_edited": sum(c.status == "edited" for c in s.cases),
@@ -102,7 +147,8 @@ def metrics(s: RunState, settings: Settings) -> dict[str, Any]:
 def code_summary(m: dict[str, Any]) -> str:
     return (
         f"{m['stories']} stories from {m['source']} were reviewed; {m['gate1_passed']} passed Gate 1 "
-        f"({m['overrides']} by override). {m['cases_kept']} test cases were kept using {m['techniques']} techniques, "
+        f"({m['overrides']} by override). Test analysis gave {m['conditions_total']} test conditions. "
+        f"{m['cases_kept']} test cases were kept using {m['techniques']} techniques, "
         f"covering {m['coverage']:.0%} of the approved stories with an average judge score of {m['judge_avg']:.1f}/5. "
         f"Ready for test execution: {'yes' if m['ready'] else 'no'}."
     )
@@ -154,6 +200,10 @@ def code_risks(m: dict[str, Any], s: RunState) -> list[str]:
         )
     if m["coverage"] < 1:
         r.append("Some approved stories have no kept test case.")
+    if m["open_conditions"]:
+        r.append(f"Test conditions without a kept test case: {', '.join(m['open_conditions'])}.")
+    if m["conditions_total"] and m["story_condition_coverage"] < 1:
+        r.append("Some approved stories have no test condition (all were removed at the conditions review).")
     if m["ungrounded"]:
         r.append(f"{m['ungrounded']} kept test cases have expected results without a supporting source.")
     if m["kept_with_warnings"]:
@@ -178,6 +228,11 @@ def code_lessons(m: dict[str, Any], s: RunState) -> list[str]:
             "Code checks lowered the score of test cases: "
             + ", ".join(f"{k} {v}" for k, v in m["capped_by_code"].items())
             + "."
+        )
+    if m["conditions_removed"] or m["conditions_edited"]:
+        out.append(
+            f"At the conditions review a person edited {m['conditions_edited']} and removed "
+            f"{m['conditions_removed']} proposed test conditions."
         )
     retried = [rid for rid, n in s.retries.items() if n]
     if retried:
@@ -216,6 +271,7 @@ def build_report(s: RunState, settings: Settings, llm: LLM) -> dict[str, Any]:
             for rid, rv in s.reviews.items()
         },
         "overrides": s.overrides,
+        "conditions": conditions_table(s),
         "design_rationale": s.design_rationale,
         "traceability": traceability(s),
         "tool_selection": s.tool_ranking,
@@ -237,6 +293,7 @@ def export(s: RunState, out_dir: str | Path) -> dict[str, Path]:
     cols = [
         "id",
         "req_id",
+        "condition_ids",
         "technique",
         "title",
         "preconditions",
@@ -259,6 +316,7 @@ def export(s: RunState, out_dir: str | Path) -> dict[str, Path]:
         )
         x["inputs"] = json.dumps(x["inputs"], ensure_ascii=False)
         x["sources"] = ", ".join(x["sources"])
+        x["condition_ids"] = ", ".join(x["condition_ids"])
         return [x[k] for k in cols]
 
     wb = Workbook()
@@ -269,21 +327,47 @@ def export(s: RunState, out_dir: str | Path) -> dict[str, Path]:
         cell.font = Font(bold=True)
     for c in cases:
         ws.append(row(c))
-    tr = wb.create_sheet("Traceability")
-    tr.append(["req_id", "title", "approved", "override", "test cases", "suspect", "obsolete", "techniques"])
-    for t in traceability(s):
-        tr.append(
+    tc = wb.create_sheet("Test conditions")
+    tc.append(["id", "title", "stories", "priority", "reason", "status", "techniques", "test cases", "notes"])
+    for k in conditions_table(s):
+        tc.append(
             [
-                t["req_id"],
-                t["title"],
-                t["approved"],
-                t["override"],
-                ", ".join(t["cases"]),
-                ", ".join(t["suspect"]),
-                ", ".join(t["obsolete"]),
-                ", ".join(t["techniques"]),
+                k["id"],
+                k["title"],
+                ", ".join(k["stories"]),
+                k["priority"],
+                k["reason"],
+                k["status"],
+                ", ".join(k["techniques"]),
+                ", ".join(k["cases"]),
+                "; ".join(k["notes"]),
             ]
         )
+    tr = wb.create_sheet("Traceability")
+    tr.append(
+        [
+            "req_id",
+            "title",
+            "approved",
+            "override",
+            "test condition",
+            "test cases",
+            "suspect",
+            "obsolete",
+            "techniques",
+        ]
+    )
+    for t in traceability(s):
+        base = [t["req_id"], t["title"], t["approved"], t["override"]]
+        tail = [", ".join(t["suspect"]), ", ".join(t["obsolete"]), ", ".join(t["techniques"])]
+        if t["conditions"]:
+            for k in t["conditions"]:
+                tr.append([*base, f"{k['id']} {k['title']}", ", ".join(k["cases"]), *tail])
+        else:
+            tr.append([*base, "", ", ".join(t["cases"]), *tail])
+    for sheet in (ws, tc, tr):
+        for cell in sheet[1]:
+            cell.font = Font(bold=True)
     files["xlsx"] = d / "test_cases.xlsx"
     wb.save(files["xlsx"])
     files["csv"] = d / "test_cases.csv"

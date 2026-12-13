@@ -18,9 +18,10 @@ from ..state import RunState
 from .judge import JudgeAgent
 from .review import ReviewAgent
 from .rewrite import RewriteAgent
+from .test_analysis import TestAnalysisAgent
 from .test_design import TestDesignAgent
 
-WAIT = {"confirm_upload", "approve_changes", "gate1_review", "gate2_review", "sign_off"}
+WAIT = {"confirm_upload", "approve_changes", "gate1_review", "conditions_review", "gate2_review", "sign_off"}
 
 
 def allowed_steps(s: RunState, max_retries: int) -> list[str]:
@@ -39,6 +40,10 @@ def allowed_steps(s: RunState, max_retries: int) -> list[str]:
         return ["rewrite"]
     if failed and not s.gate1_decided:
         return ["gate1_review"]
+    if any(rid not in s.analyzed_ids for rid in s.approved_ids):
+        return ["analyse"]
+    if not s.conditions_approved:
+        return ["conditions_review"]
     if any(rid not in s.designed_ids for rid in s.approved_ids):
         return ["design"]
     if not s.judged:
@@ -121,6 +126,7 @@ class Orchestrator:
             "stories": len(s.active_reqs()),
             "reviewed": len(s.reviews),
             "approved": len(s.approved_ids),
+            "conditions": len(s.live_conditions()),
             "designed": len(s.designed_ids),
             "cases": len(s.cases),
             "judged": s.judged,
@@ -149,6 +155,27 @@ class Orchestrator:
             if rid not in s.rewrites and rid not in s.approved_ids:
                 s.rewrites[rid] = agent.rewrite(s.req(rid), s.reviews[rid])
 
+    def _do_analyse(self, s: RunState) -> None:
+        todo = [s.req(rid) for rid in s.approved_ids if rid not in s.analyzed_ids]
+        numbers = [int(c.id.split("-")[-1]) for c in s.conditions if c.id.split("-")[-1].isdigit()]
+        agent = TestAnalysisAgent(self.llm, self.store, self._log(s), self.mode)
+        new = agent.analyse(todo, first_number=max(numbers, default=0) + 1)
+        s.conditions += new
+        s.analyzed_ids += [r.id for r in todo]
+        if new:
+            s.conditions_approved = False
+        prio = {p: sum(c.priority == p for c in new) for p in ("high", "medium", "low")}
+        self._note(
+            s,
+            "test_analysis",
+            "conditions",
+            f"{len(new)} test conditions for {len(todo)} stories (priority {prio})",
+        )
+
+    def _primary(self, s: RunState, rid: str):
+        """Conditions designed with this story: those whose first (primary) story it is."""
+        return [c for c in s.live_conditions() if c.req_ids and c.req_ids[0] == rid]
+
     def _designer(self, s: RunState) -> TestDesignAgent:
         return TestDesignAgent(
             self.llm, self.store, self.s.techniques, 6, self._log(s), self.s.agents.output_language, self.mode
@@ -158,7 +185,7 @@ class Orchestrator:
         agent = self._designer(s)
         for rid in s.approved_ids:
             if rid not in s.designed_ids:
-                cases, why = agent.design(s.req(rid), s.cases)
+                cases, why = agent.design(s.req(rid), s.cases, conditions=self._primary(s, rid))
                 s.cases += cases
                 s.design_rationale[rid] = why
                 s.designed_ids.append(rid)
@@ -190,7 +217,7 @@ class Orchestrator:
         s.judged = True
 
     def _do_gate2(self, s: RunState) -> None:
-        s.gate2 = gates.gate2([s.req(r) for r in s.approved_ids], s.cases, self.s.gates)
+        s.gate2 = gates.gate2([s.req(r) for r in s.approved_ids], s.cases, self.s.gates, s.live_conditions())
         self._note(s, "gate2", "result", f"passed {s.gate2.passed_ids}, failed {s.gate2.failed_ids}")
 
     def _do_design_retry(self, s: RunState) -> None:
@@ -205,7 +232,9 @@ class Orchestrator:
                 if (c.judge_score or 0) < self.s.gates.gate2_min_judge:
                     c.status = "rejected"
                     c.judge_notes.append("Replaced in retry.")
-            cases, why = agent.design(s.req(rid), s.cases, feedback=feedback)
+            cases, why = agent.design(
+                s.req(rid), s.cases, feedback=feedback, conditions=self._primary(s, rid)
+            )
             s.cases += cases
             known = s.design_rationale.setdefault(rid, [])
             known += [w for w in why if w not in known]  # each technique reason once

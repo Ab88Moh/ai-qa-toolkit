@@ -125,6 +125,10 @@ class ReviewAgent(ToolAgent):
                     return True  # the same number conflict, already reported by the rule
             if f.get("type") == "completeness":
                 for topic, words in (
+                    (
+                        "placeholder",
+                        ("placeholder", "measurable value", "messbarer wert", "tbd", "open point"),
+                    ),
                     ("no acceptance criteria", ("criteria", "kriterien")),
                     ("no role", ("role", "as a", "rolle")),
                     ("no benefit", ("benefit", "so that", "nutzen", "damit")),

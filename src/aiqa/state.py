@@ -9,7 +9,17 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
-from .schemas import AgentStep, Decision, GateResult, Requirement, ReviewResult, Rewrite, TestCase, now
+from .schemas import (
+    AgentStep,
+    Decision,
+    GateResult,
+    Requirement,
+    ReviewResult,
+    Rewrite,
+    TestCase,
+    TestCondition,
+    now,
+)
 
 
 class RunState(BaseModel):
@@ -26,6 +36,9 @@ class RunState(BaseModel):
     gate1_decided: bool = False
     approved_ids: list[str] = Field(default_factory=list)  # passed Gate 1 or overridden
     overrides: dict[str, str] = Field(default_factory=dict)  # req_id -> reason
+    conditions: list[TestCondition] = Field(default_factory=list)
+    analyzed_ids: list[str] = Field(default_factory=list)  # approved stories that went through test analysis
+    conditions_approved: bool = False
     designed_ids: list[str] = Field(default_factory=list)
     design_rationale: dict[str, list[dict[str, str]]] = Field(default_factory=dict)
     cases: list[TestCase] = Field(default_factory=list)
@@ -48,6 +61,12 @@ class RunState(BaseModel):
 
     def active_reqs(self) -> list[Requirement]:
         return [r for r in self.requirements if r.status != "excluded"]
+
+    def live_conditions(self) -> list[TestCondition]:
+        return [c for c in self.conditions if c.status in ("proposed", "approved", "edited")]
+
+    def conditions_for(self, rid: str) -> list[TestCondition]:
+        return [c for c in self.live_conditions() if rid in c.req_ids]
 
     def cases_for(self, rid: str, include_rejected: bool = False) -> list[TestCase]:
         bad = set() if include_rejected else {"rejected", "obsolete", "suspect"}

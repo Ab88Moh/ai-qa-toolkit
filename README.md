@@ -6,16 +6,19 @@ A requirements PDF (free text, English and/or German) or an Excel sheet goes in.
 
 1. **extracts** the user stories, with page references, for you to confirm,
 2. **reviews** each story like an ISTQB static review (ambiguity, completeness, testability, consistency with domain documents) and stops vague stories at **Gate 1**,
-3. **designs test cases** with the technique that fits each story (equivalence partitioning, boundary value analysis, decision table, state transition, ATDD), using **RAG** over business rules and past tests,
-4. **judges** every test case (correctness, duplicates, grounding in a source) and enforces **Gate 2**,
-5. writes a **test design completion report** with a traceability matrix, and waits for your **sign-off**,
-6. runs an **impact analysis** when a new version of the PDF arrives and re-runs only what changed,
-7. **benchmarks tools** of the same kind (static analysis, test automation, LLM models, CI/CD) on speed, cost, quality and effort, and recommends one.
+3. **derives test conditions** (ISTQB test analysis: *what* to test) from the approved stories; one condition can belong to several stories, and its priority is risk-based (story priority plus past defects found by **RAG**). You approve, edit, merge or remove them,
+4. **designs test cases** for the approved conditions with the technique that fits (equivalence partitioning, boundary value analysis, decision table, state transition, ATDD), using **RAG** over business rules and past tests; every case links to the conditions it covers,
+5. **judges** every test case (correctness, duplicates, grounding in a source) and enforces **Gate 2** (including: every test condition has a test case),
+6. writes a **test design completion report** with three-level traceability (story → test condition → test case), and waits for your **sign-off**,
+7. runs an **impact analysis** when a new version of the PDF arrives and re-runs only what changed,
+8. **benchmarks tools** of the same kind (static analysis, test automation, LLM models, CI/CD) on speed, cost, quality and effort, and recommends one.
 
 Everything runs without paid accounts: a rule-based **mock LLM** on a small laptop, **Ollama** models in GitHub Actions or Codespaces. OpenAI and Anthropic adapters are optional and used only if you add a key.
 
 > Architecture diagram: [`docs/architecture.html`](docs/architecture.html) (open in a browser).
 > Windows setup: [`docs/SETUP-windows.md`](docs/SETUP-windows.md).
+> Manual GUI test with expected results: [`docs/MANUAL-TEST.md`](docs/MANUAL-TEST.md).
+> Public demo (portfolio link): [`docs/DEPLOY-DEMO.md`](docs/DEPLOY-DEMO.md). Locally: `AIQA_DEMO=1 streamlit run gui/app.py`.
 
 ![Gate 1 review](docs/img/gate1.png)
 
@@ -44,10 +47,11 @@ On macOS/Linux, activate with `source .venv/bin/activate`.
 2. **Upload** → `samples/requirements_v1.pdf` → *Extract stories* → check them → *Confirm stories and start*.
 3. **Gate 1 review** → the story *Session timeout* fails (vague words). Edit its criteria, e.g.
    `Given a customer is inactive, when 10 minutes have passed, then the session ends`, then *Save my edit* and *Finish Gate 1*.
-4. **Gate 2 review** → keep, edit or reject test cases → *Apply decisions and finish Gate 2*.
-5. **Sign off** → download the report and test cases → *Approve*.
-6. **Upload** `samples/requirements_v2.pdf` with *Import as new version* → **Change report**: 1 changed, 1 editorial, 1 deleted, 1 added story; the old tests of the changed story are *suspect*, those of the deleted one *obsolete*.
-7. **Search** → try `Tageslimit`, `password length`, or (with the real embedding model) the cross-language query `Kontosperre`.
+4. **Test conditions** → one condition per acceptance criterion and business rule, high priority where past defects exist (e.g. *Account lockout*, DEF-17). Edit a title, merge two, or remove one with a reason → *Approve conditions and design tests*.
+5. **Gate 2 review** → test cases grouped by condition; keep, edit or reject → *Apply decisions and finish Gate 2*.
+6. **Sign off** → story → condition → case traceability; download the report and test cases → *Approve*.
+7. **Upload** `samples/requirements_v2.pdf` with *Import as new version* → **Change report**: 1 changed, 1 editorial, 1 deleted, 1 added story; the old tests and conditions of the changed story are *suspect*, those of the deleted one *obsolete*.
+8. **Search** → try `Tageslimit`, `password length`, or (with the real embedding model) the cross-language query `Kontosperre`.
 
 ### Command line
 
@@ -71,22 +75,24 @@ aiqa runs                          list runs
 | PDF / Excel import, confirmation | Test basis; traceability starts with IDs (1.4) | LLM extraction from free text, one call per section | Requirements versioned like code |
 | Review agent, Gate 1 | Static testing, checklist-based review (3); entry criteria (5.1) | Checklist prompt, structured JSON, RAG consistency check | Failing gate = failing check |
 | Rewrite agent | Early defect removal, shift left (2.1, 3.1) | Given/When/Then proposals, never invented numbers | PR comment with questions |
-| Test design agent | EP, BVA, decision table, state transition (4.2); ATDD (4.5) | Tool-using agent picks techniques; RAG for rules and similar tests | Prompts versioned and reviewed |
+| Test analysis agent, conditions review | Test analysis: test conditions (1.4.1); risk-based prioritisation (5.2); traceability (1.4.4) | Conditions per batch of stories; RAG over past defects for risk | Human approval recorded |
+| Test design agent | EP, BVA, decision table, state transition (4.2); ATDD (4.5) | Tool-using agent picks techniques per condition; RAG for rules and similar tests | Prompts versioned and reviewed |
 | Quality judge, Gate 2 | Reviewing testware, test oracle problem; exit criteria (5.1) | LLM-as-judge, grounding check, duplicates | Retry ≤ 2 with feedback |
 | Report, sign-off | Test completion report, traceability (5.3); independence (1.5) | AI summary, labelled and editable | Artifacts, PR approval |
 | New version | Maintenance testing, impact analysis (2.3); regression (2.2) | Content matching of stories, editorial vs changed | Re-index on push |
 | Tool selection agent | Tool selection and pilot project (6.2) | RAG explains measured results | Benchmarks in Actions |
 
-Human decisions are recorded in an audit trail at **Upload, Change report, Gate 1, Gate 2 and Sign off**. Gates are plain code: agents cannot skip or pass them.
+Human decisions are recorded in an audit trail at **Upload, Change report, Gate 1, Conditions review, Gate 2 and Sign off**. Gates are plain code: agents cannot skip or pass them.
 
-## The six agents
+## The seven agents
 
 | Agent | Decides | Tools it may call |
 |---|---|---|
 | Orchestrator | next step, from the steps the state machine allows | dispatch to the agents below |
 | Review | order of checks | checklist review, retrieve domain passages, consistency check |
 | Rewrite | — | retrieve glossary, rewrite story |
-| Test design | which techniques fit, when coverage is enough | analyse story, retrieve rules / similar tests, 5 generators, check coverage |
+| Test analysis | which conditions a story needs | retrieve rules / past defects, propose conditions, merge, prioritise, check analysis |
+| Test design | which techniques fit, when coverage is enough | analyse story, retrieve rules / similar tests, 5 generators, check coverage (criteria and conditions) |
 | Quality judge | — | schema check, duplicates, score cases with grounding, gaps |
 | Tool selection | re-run if results are noisy (CV > 15%) | retrieve tool docs, run benchmark, rank, explain |
 
@@ -96,8 +102,8 @@ Every agent call is logged (agent, tool, reason, time, tokens), visible on the *
 
 | Mode | Who decides the next step | LLM calls for the 6-story sample |
 |---|---|---|
-| `efficient` (default) | code follows each agent's standard order; the LLM makes the real choices (which techniques fit, scores, rewrites) | 41 |
-| `full` | the LLM decides every step (classic agent loop) | 137 |
+| `efficient` (default) | code follows each agent's standard order; the LLM makes the real choices (which techniques fit, scores, rewrites) | 50 |
+| `full` | the LLM decides every step (classic agent loop) | 173 |
 
 The quality judge scores all test cases of a story in one call; cases missing from the answer are scored one by one. Sections of a PDF without any requirement wording are skipped without an LLM call. Unknown tools are reported back to the model, never executed, and every loop has a step limit.
 
@@ -113,7 +119,10 @@ and the AI summary invented facts. Rule-based checks now always run next to the 
 | Judge | vague or generic expected result ("as per the acceptance criteria", "reasonable") | score capped at 3 |
 | Judge | the case or its expected result fits another story clearly better | score capped at 2, note names the story |
 | Judge | near-identical to an earlier case of the story (same numbers) | removed as duplicate |
-| Report | readiness requires Gate 1 and Gate 2 to pass | no "ready" while a gate failed |
+| Test analysis | every acceptance criterion and business rule has a condition; same behaviour in two stories becomes one condition; past defect on the same behaviour → high priority | no forgotten criterion, risk from data |
+| Test design | the model's condition links are checked; a missing or unknown link is replaced by the closest condition; conditions without a case are closed with acceptance tests | complete story → condition → case trace |
+| Gate 2 | a story fails while one of its conditions has no live test case | coverage of conditions, not only of stories |
+| Report | readiness requires Gate 1 and Gate 2 to pass and every condition to be covered | no "ready" while a gate failed |
 | Report | risks and lessons are derived from the metrics; the AI summary is kept only if all its numbers match the metrics | no invented facts |
 | PDF import | generic titles ("The system shall…") fall back to the section heading | correct story names |
 
@@ -149,7 +158,8 @@ aiqa evaluate --stage full --v2 samples/banking_requirements_v2.pdf
 ```
 
 The output lists every planted defect as found or MISSED, the **defect detection percentage** per layer
-(rules, mock, llm, rag), the Gate 1 decisions, boundary-value coverage and the impact analysis. The output also shows the
+(rules, mock, llm, rag), the Gate 1 decisions, boundary-value coverage, the test analysis (criteria covered by a
+condition, conditions covered by a case) and the impact analysis. The output also shows the
 similarity of the known duplicate pairs next to the most similar non-duplicate pairs, so the duplicate threshold
 (`rag.duplicate_threshold`) can be set from measured values. To measure a real model, run **Actions → Evaluate**.
 
@@ -160,6 +170,8 @@ similarity of the known duplicate pairs next to the most similar non-duplicate p
 | rule-layer defects | 14/14 | – | (answer key extended) |
 | Gate 1 as expected | 22/24 | 23/24 | – |
 | impact analysis v2 | 32/32 | 17/32 | unchanged sections are now taken over |
+| criteria covered by a test condition (full stage) | 54/54 | – | new in v0.3 |
+| test conditions covered by a test case (full stage) | 55/55 | – | new in v0.3 |
 
 The first real-model evaluation led to these changes, each covered by a test in
 `tests/integration/test_evaluation_regressions.py`:
@@ -246,7 +258,7 @@ Codespaces: `.devcontainer/` gives Python 3.12, Docker and the full stack (`dock
 ```text
 src/aiqa/
   adapters/     pdf.py, excel.py → requirements.json
-  agents/       orchestrator, review, rewrite, test_design, judge, tool_selection
+  agents/       orchestrator, review, rewrite, test_analysis, test_design, judge, tool_selection
   rag/          chunk, embed, sparse, store (Qdrant), ingest, evaluate
   impact/       version matching and impact analysis
   report/       completion report builder + HTML template

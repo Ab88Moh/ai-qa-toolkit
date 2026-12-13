@@ -2,7 +2,8 @@
 
 1 match stories (same document ID, else content similarity) · 2 classify unchanged / editorial / changed /
 added / deleted · 3 carry over approved work for unchanged and editorial stories · 4 mark tests of changed
-stories 'suspect' and of deleted stories 'obsolete' via the traceability links · 5 re-index the changes.
+stories 'suspect' and of deleted stories 'obsolete' via the traceability links (the same for test conditions:
+story → condition → case) · 5 re-index the changes.
 """
 
 from __future__ import annotations
@@ -81,6 +82,8 @@ def analyze(
         "id_map": {},
         "suspect_cases": [],
         "obsolete_cases": [],
+        "suspect_conditions": [],
+        "obsolete_conditions": [],
     }
     s = RunState(source_file=source_file or old.source_file, version=version, previous_run=old.run_id)
     for i, r in enumerate(new_reqs):
@@ -118,6 +121,8 @@ def analyze(
             s.approved_ids.append(r.id)
             if r.id in old.overrides:
                 s.overrides[r.id] = old.overrides[r.id]
+            if r.id in old.analyzed_ids:
+                s.analyzed_ids.append(r.id)
             if r.id in old.designed_ids:
                 s.designed_ids.append(r.id)
                 s.design_rationale[r.id] = old.design_rationale.get(r.id, [])
@@ -142,6 +147,7 @@ def analyze(
                 if c.req_id == o.id and c.status in ("kept", "edited"):
                     s.cases.append(c.model_copy(update={"status": "obsolete"}))
                     rep["obsolete_cases"].append(c.id)
+    _carry_conditions(old, s, rep, version)
     s.change_report = rep
     if store is not None:
         changed_ids = [x["id"] for x in rep["changed"] + rep["editorial"]] + rep["deleted"]
@@ -156,3 +162,32 @@ def analyze(
             ],
         )
     return s
+
+
+def _carry_conditions(old: RunState, s: RunState, rep: dict[str, Any], version: int) -> None:
+    """Test conditions follow their stories: kept if all stories are unchanged or editorial, 'suspect' if one
+    of them changed (the tester re-checks it; test analysis runs again for that story), 'obsolete' if all were
+    deleted. Numbering of new conditions continues after the highest old number."""
+    changed = {x["id"] for x in rep["changed"]}
+    deleted = set(rep["deleted"])
+    kept_stories = set(rep["unchanged"]) | {x["id"] for x in rep["editorial"]}
+    for c in old.conditions:
+        if c.status not in ("approved", "edited"):
+            continue
+        cc = c.model_copy(deep=True)
+        if all(r in deleted for r in c.req_ids):
+            cc.status = "obsolete"
+            rep["obsolete_conditions"].append(c.id)
+        elif any(r in changed for r in c.req_ids):
+            cc.status = "suspect"
+            cc.notes.append(f"story changed in v{version}")
+            rep["suspect_conditions"].append(c.id)
+        elif any(r in kept_stories for r in c.req_ids):
+            gone = [r for r in c.req_ids if r in deleted]
+            if gone:
+                cc.req_ids = [r for r in c.req_ids if r not in deleted]
+                cc.notes.append(f"v{version}: story {', '.join(gone)} deleted")
+        else:
+            continue
+        s.conditions.append(cc)
+    s.conditions_approved = True  # carried-over conditions were approved; new analysis resets this

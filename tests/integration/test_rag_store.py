@@ -42,3 +42,12 @@ def test_search_modes_and_empty_query(indexed):
     assert indexed.search("requirements", "") == []
     assert indexed.search("requirements", "lockout", mode="keyword", k=1)[0]["title"] == "Account lockout"
     assert len(indexed.search("requirements", "lockout", mode="dense", k=2)) == 2
+
+
+def test_lost_index_is_rebuilt_although_the_manifest_exists(settings, store):
+    from aiqa.rag import KnowledgeStore
+    from aiqa.rag.embed import HashEmbedder
+
+    fresh = KnowledgeStore(settings, embedder=HashEmbedder())  # new in-memory index, old manifest on disk
+    res = ingest_knowledge(fresh, settings.paths.knowledge, Path(settings.paths.data) / "manifest.json")
+    assert res["chunks_added"] > 0 and fresh.stats()["domain_docs"] > 0

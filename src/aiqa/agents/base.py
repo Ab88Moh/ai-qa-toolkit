@@ -39,6 +39,7 @@ class ToolAgent:
     name = "agent"
     decide_task = "agent.decide"
     plan: list[str] = []
+    plan_why: dict[str, str] = {}  # reason per standard step, shown in the log
     max_steps = 12
     code_policy: Policy | None = staticmethod(
         agent_decide
@@ -107,6 +108,8 @@ class ToolAgent:
             before = self.llm.usage.tokens
             if self.mode == "efficient" and self.code_policy is not None:
                 d = self.code_policy(payload)
+                if d.get("action") in self.plan_why:  # the standard order, with the reason for each step
+                    d = {**d, "why": self.plan_why[d["action"]]}
             else:
                 d = self.llm.complete_json(self.decide_task, payload, temperature=0.0)
             action = d.get("action", "finish")

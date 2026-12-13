@@ -1,4 +1,4 @@
-"""Human decisions at Upload, Change report, Gate 1, Gate 2 and Sign off. Each one is recorded."""
+"""Human decisions at Upload, Change report, Gate 1, Conditions review, Gate 2 and Sign off. Each one is recorded."""
 
 from __future__ import annotations
 
@@ -66,6 +66,71 @@ def gate1_action(
 def gate1_done(s: RunState, user: str = "tester") -> None:
     s.gate1_decided = True
     s.decide("gate1", "all", "done", f"approved: {len(s.approved_ids)}", user)
+
+
+def conditions_action(
+    s: RunState, cid: str, action: str, edits: dict | None = None, reason: str = "", user: str = "tester"
+) -> None:
+    """action: approve | edit | remove. Edits may change title, description, priority, req_ids, technique_hints."""
+    c = next((c for c in s.conditions if c.id == cid), None)
+    if c is None:
+        raise DecisionError(f"unknown test condition {cid}")
+    if action == "approve":
+        c.status = "approved"
+    elif action == "edit":
+        for k, v in (edits or {}).items():
+            if k == "req_ids":
+                ids = [x for x in v if x in s.approved_ids]
+                if not ids:
+                    raise DecisionError("a test condition needs at least one approved story")
+                c.req_ids = list(dict.fromkeys(ids))
+            elif k == "priority":
+                if v not in ("high", "medium", "low"):
+                    raise DecisionError("priority must be high, medium or low")
+                c.priority = v
+            elif k in ("title", "description"):
+                if k == "title" and not str(v).strip():
+                    raise DecisionError("a test condition needs a title")
+                setattr(c, k, str(v))
+            elif k == "technique_hints":
+                c.technique_hints = list(v)
+        c.status = "edited"
+    elif action == "remove":
+        if not reason.strip():
+            raise DecisionError("removing a test condition needs a reason")
+        c.status = "removed"
+    else:
+        raise DecisionError(f"unknown action {action}")
+    s.decide("conditions", cid, action, reason, user)
+
+
+def merge_conditions(s: RunState, ids: list[str], reason: str = "", user: str = "tester") -> str:
+    """Merge conditions that test the same thing: the first one keeps all stories and criteria; the others are removed."""
+    found = [c for c in s.live_conditions() if c.id in ids]
+    if len(found) < 2:
+        raise DecisionError("select at least two test conditions to merge")
+    keep, rest = found[0], found[1:]
+    for c in rest:
+        keep.req_ids = list(dict.fromkeys(keep.req_ids + c.req_ids))
+        keep.criteria = list(dict.fromkeys(keep.criteria + c.criteria))
+        keep.technique_hints = list(dict.fromkeys(keep.technique_hints + c.technique_hints))
+        c.status = "removed"
+        c.notes.append(f"merged into {keep.id}")
+    order = {"low": 0, "medium": 1, "high": 2}
+    keep.priority = max([keep, *rest], key=lambda c: order.get(c.priority, 1)).priority
+    keep.notes.append("merged from " + ", ".join(c.id for c in rest))
+    keep.status = "edited"
+    s.decide("conditions", keep.id, "merge", f"{', '.join(c.id for c in rest)}: {reason}".rstrip(": "), user)
+    return keep.id
+
+
+def conditions_done(s: RunState, user: str = "tester") -> None:
+    """Conditions without a decision are approved; test design starts."""
+    for c in s.conditions:
+        if c.status == "proposed":
+            c.status = "approved"
+    s.conditions_approved = True
+    s.decide("conditions", "all", "done", f"approved: {len(s.live_conditions())}", user)
 
 
 def gate2_action(

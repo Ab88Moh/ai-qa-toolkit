@@ -76,6 +76,8 @@ def run(
             decisions.approve_changes(st, user)
         elif point == "gate1_review":
             decisions.gate1_done(st, user)
+        elif point == "conditions_review":
+            decisions.conditions_done(st, user)
         elif point == "gate2_review":
             decisions.gate2_done(st, w.settings.gates.gate2_min_judge, user)
         elif point == "finish":

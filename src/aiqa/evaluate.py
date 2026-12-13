@@ -121,6 +121,7 @@ def evaluate(
             {
                 "approve_changes": lambda: decisions.approve_changes(s, "evaluation"),
                 "gate1_review": lambda: decisions.gate1_done(s, "evaluation"),
+                "conditions_review": lambda: decisions.conditions_done(s, "evaluation"),
                 "gate2_review": lambda: decisions.gate2_done(
                     s, ws.settings.gates.gate2_min_judge, "evaluation"
                 ),
@@ -258,6 +259,18 @@ def evaluate(
             "boundary_coverage": f"{sum(len(d['found']) for d in design)}/{exp}",
             "stories": design,
         }
+        conds = s.live_conditions()
+        covered = {cid for c in live for cid in c.condition_ids}
+        crit = [(rid, k) for rid in s.approved_ids for k in s.req(rid).acceptance_criteria]
+        in_cond = [x for x in crit if any(x[1] in c.criteria for c in s.conditions_for(x[0]))]
+        res["analysis"] = {
+            "conditions": len(conds),
+            "shared_by_several_stories": sum(len(c.req_ids) > 1 for c in conds),
+            "priority": {p: sum(c.priority == p for c in conds) for p in ("high", "medium", "low")},
+            "criteria_in_conditions": f"{len(in_cond)}/{len(crit)}",
+            "conditions_with_cases": f"{sum(c.id in covered for c in conds)}/{len(conds)}",
+            "uncovered_conditions": [c.id for c in conds if c.id not in covered],
+        }
 
     # ------------------------------------------------------------------ version 2
     if v2_pdf:
@@ -292,6 +305,7 @@ def evaluate(
             "added_expected": len(cat.get("v2_added", [])) + split_deleted,
             "added_actual": len(rep["added"]),
             "suspect_cases": len(rep["suspect_cases"]),
+            "suspect_conditions": len(rep.get("suspect_conditions", [])),
             "rows": [x for x in v2rows if not x["ok"]],
         }
     return res
@@ -339,12 +353,23 @@ def render(res: dict[str, Any]) -> str:
         lines += [
             f"  {x['story']}: expected {x['expected']}, found {x['found']}" for x in res["design"]["stories"]
         ]
+    if "analysis" in res:
+        a = res["analysis"]
+        lines += [
+            "",
+            f"Test analysis: {a['conditions']} test conditions ({a['shared_by_several_stories']} shared by "
+            f"several stories), priority {a['priority']}",
+            f"  acceptance criteria covered by a condition: {a['criteria_in_conditions']}",
+            f"  conditions covered by a test case: {a['conditions_with_cases']}"
+            + (f" (open: {', '.join(a['uncovered_conditions'])})" if a["uncovered_conditions"] else ""),
+        ]
     if "impact" in res:
         i = res["impact"]
         lines += [
             "",
             f"Impact analysis v2: {i['correct']} stories classified as expected, "
-            f"added {i['added_actual']} (expected {i['added_expected']}), suspect test cases {i['suspect_cases']}",
+            f"added {i['added_actual']} (expected {i['added_expected']}), suspect test cases {i['suspect_cases']}, "
+            f"suspect test conditions {i.get('suspect_conditions', 0)}",
         ]
         lines += [
             f"  {x['story']} {x['title'][:26]}: expected {x['expected']}, actual {x['actual']}"

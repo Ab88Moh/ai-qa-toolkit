@@ -11,6 +11,7 @@ RUN pip install -r requirements.txt
 COPY pyproject.toml README.md aiqa.yaml ./
 COPY src ./src
 COPY gui ./gui
+COPY .streamlit ./.streamlit
 COPY samples ./samples
 COPY knowledge/samples ./knowledge/samples
 RUN pip install --no-deps . && useradd -m aiqa && mkdir -p data knowledge/private .cache && chown -R aiqa /app

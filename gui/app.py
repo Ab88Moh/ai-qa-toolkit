@@ -1,7 +1,11 @@
-"""AI QA Toolkit GUI.   Start:  streamlit run gui/app.py
+"""AI QA Toolkit GUI.   Start:  streamlit run gui/app.py      Demo mode:  AIQA_DEMO=1 streamlit run gui/app.py
 
-Pages follow the process: Upload → (Change report) → Gate 1 → Gate 2 → Sign off, plus Search,
+Pages follow the process: Upload → (Change report) → Gate 1 → Test conditions → Gate 2 → Sign off, plus Search,
 Knowledge base, Run monitor and Tool benchmark. Every human decision is stored in the run's audit trail.
+
+Demo mode (for a public portfolio link): rule-based mock and offline embedder (no model, no download, no keys),
+one isolated temporary workspace per browser session, sample documents with one click, no secrets and no writes
+outside the session's temporary folder.
 """
 
 from __future__ import annotations
@@ -9,23 +13,47 @@ from __future__ import annotations
 import json
 import os
 import re
+import sys
+import tempfile
 from pathlib import Path
 
 import pandas as pd
 import streamlit as st
 
-from aiqa import decisions as D
-from aiqa.config import load_settings
-from aiqa.rag.ingest import FOLDER_COLLECTION
-from aiqa.state import RunState
-from aiqa.workspace import Workspace
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT / "src") not in sys.path:  # hosted without 'pip install -e .' (e.g. Streamlit Community Cloud)
+    sys.path.insert(0, str(ROOT / "src"))
 
-st.set_page_config(page_title="AI QA Toolkit", layout="wide")
+from aiqa import decisions as D  # noqa: E402
+from aiqa.config import load_settings  # noqa: E402
+from aiqa.rag.ingest import FOLDER_COLLECTION  # noqa: E402
+from aiqa.state import RunState  # noqa: E402
+from aiqa.workspace import Workspace  # noqa: E402
+
+DEMO = os.environ.get("AIQA_DEMO", "").strip().lower() in ("1", "true", "yes")
+REPO_URL = os.environ.get("AIQA_REPO_URL", "").strip()
+DEMO_MAX_MB, DEMO_MAX_STORIES = 10, 40
+SAMPLES = {
+    "Small sample, version 1 (6 stories, English and German)": "requirements_v1.pdf",
+    "Small sample, version 2 (changed: try 'Import as new version')": "requirements_v2.pdf",
+    "Extended sample with planted errors, version 1 (32 stories)": "banking_requirements_v1.pdf",
+    "Extended sample, version 2 (for the impact analysis)": "banking_requirements_v2.pdf",
+    "Excel backlog (2 stories)": "stories.xlsx",
+}
+
+st.set_page_config(page_title="AI QA Toolkit" + (" · Demo" if DEMO else ""), layout="wide")
+if DEMO:
+    st.warning(
+        "**Demo mode.** A rule-based mock replaces the AI model, so reviews and test cases are simplified; the "
+        "process, the gates, the code checks and the report are the real ones. Your uploads and runs exist only in "
+        "this browser session and disappear when it ends. Please do not upload confidential documents."
+    )
 
 WAIT_LABEL = {
     "confirm_upload": "Upload: confirm the extracted stories",
     "approve_changes": "Change report: approve the impact analysis",
     "gate1_review": "Gate 1: decide on the stories that failed review",
+    "conditions_review": "Test conditions: approve, edit, merge or remove the conditions",
     "gate2_review": "Gate 2: keep, edit or reject the test cases",
     "sign_off": "Sign off: approve the completion report",
     "finish": "Finished",
@@ -37,7 +65,27 @@ def workspace() -> Workspace:
     return Workspace(load_settings())
 
 
-W = workspace()
+def demo_workspace() -> Workspace:
+    """One isolated workspace per browser session: temporary folder, in-memory index, mock model."""
+    if "demo_ws" not in st.session_state:
+        s = load_settings(ROOT / "aiqa.yaml")
+        s.llm.provider, s.embedding.provider, s.qdrant.mode, s.qdrant.path = (
+            "mock",
+            "hash",
+            "local",
+            ":memory:",
+        )
+        s.paths.data = tempfile.mkdtemp(prefix="aiqa-demo-")
+        s.paths.reports = str(Path(s.paths.data) / "reports")
+        s.paths.knowledge = str(ROOT / "knowledge")
+        w = Workspace(s)
+        with st.spinner("Preparing your demo workspace (indexing the sample knowledge base)…"):
+            w.ingest()
+        st.session_state["demo_ws"] = w
+    return st.session_state["demo_ws"]
+
+
+W = demo_workspace() if DEMO else workspace()
 S = W.settings
 
 
@@ -66,6 +114,19 @@ def wait_point(state: RunState) -> str:
 # ------------------------------------------------------------------ sidebar
 with st.sidebar:
     st.title("AI QA Toolkit")
+    if DEMO:
+        with st.expander("Demo guide (2 minutes)", expanded=True):
+            st.markdown(
+                "1. **Upload**: choose *Extended sample … version 1* → *Load sample* → *Confirm stories and start*\n"
+                "2. **Gate 1 review**: stories with planted defects failed; edit one, override one with a reason\n"
+                "3. **Test conditions**: what to test, per story; edit, merge or remove → *Approve and design*\n"
+                "4. **Gate 2 review**: test cases grouped by condition; keep or reject → *Apply decisions*\n"
+                "5. **Sign off**: metrics, story → condition → case traceability, download `report.html`\n"
+                "6. **Upload** *version 2* with *Import as new version* → **Change report**\n"
+                "7. **Search**: try `Tageslimit` or `password length`"
+            )
+            if REPO_URL:
+                st.markdown(f"[Source code on GitHub]({REPO_URL})")
     st.caption(
         f"LLM: {S.llm.provider} · {S.llm.model if S.llm.provider != 'mock' else 'rule-based mock'}  \n"
         f"Embeddings: {S.embedding.provider} · Qdrant: {S.qdrant.mode}"
@@ -89,6 +150,7 @@ with st.sidebar:
             "Run monitor",
             "Change report",
             "Gate 1 review",
+            "Test conditions",
             "Gate 2 review",
             "Tool benchmark",
             "Sign off",
@@ -111,7 +173,9 @@ def page_upload() -> None:
         "The stories are extracted and shown next to their source so you can check them before anything runs."
     )
     prev = W.latest_signed_run()
-    f = st.file_uploader("Requirements file", type=["pdf", "xlsx"])
+    c1, c2 = st.columns([3, 1])
+    sample = c1.selectbox("Use a sample document", ["—", *SAMPLES], key="sample_choice")
+    f = st.file_uploader("…or upload your own requirements file", type=["pdf", "xlsx"])
     as_version = (
         st.checkbox(
             f"Import as new version of run {prev.run_id} (v{prev.version}) and run impact analysis",
@@ -121,13 +185,22 @@ def page_upload() -> None:
         if prev
         else False
     )
+    path = None
+    if sample != "—" and c2.button("Load sample", key="load_sample", type="primary"):
+        path = ROOT / "samples" / SAMPLES[sample]
     if f and st.button("Extract stories", type="primary"):
+        if DEMO and f.size > DEMO_MAX_MB * 1024 * 1024:
+            st.error(f"The demo accepts files up to {DEMO_MAX_MB} MB.")
+            return
         up = W.data / "uploads"
         up.mkdir(parents=True, exist_ok=True)
         path = up / f.name
         path.write_bytes(f.getvalue())
+    if path is not None:
         with st.spinner("Reading the document…"):
-            s = W.import_file(path, previous=prev if as_version else None)
+            s = W.import_file(
+                path, previous=prev if as_version else None, max_stories=DEMO_MAX_STORIES if DEMO else None
+            )
         st.session_state["run_id"] = s.run_id
         st.rerun()
     s = current()
@@ -213,9 +286,20 @@ def page_knowledge() -> None:
     )
     stats = W.store.stats()
     st.dataframe(pd.DataFrame([{"collection": k, "chunks": v} for k, v in stats.items()]), hide_index=True)
-    folder = st.selectbox("Type of document", list(FOLDER_COLLECTION))
-    files = st.file_uploader(
-        "Add documents", type=["pdf", "md", "txt", "docx", "csv", "xlsx", "json"], accept_multiple_files=True
+    if DEMO:
+        st.info(
+            "In the demo the knowledge base is read-only: it contains the sample policies, past tests, defects "
+            "and tool notes shown below."
+        )
+    folder = None if DEMO else st.selectbox("Type of document", list(FOLDER_COLLECTION))
+    files = (
+        None
+        if DEMO
+        else st.file_uploader(
+            "Add documents",
+            type=["pdf", "md", "txt", "docx", "csv", "xlsx", "json"],
+            accept_multiple_files=True,
+        )
     )
     if files and st.button("Save to knowledge/private"):
         d = Path(S.paths.knowledge) / "private" / folder
@@ -241,12 +325,13 @@ def page_monitor() -> None:
         st.info("No run yet. Start on the Upload page.")
         return
     st.write(f"Run **{s.run_id}** · {s.source_file} v{s.version} · next: **{WAIT_LABEL.get(wait_point(s))}**")
-    c = st.columns(5)
+    c = st.columns(6)
     c[0].metric("Stories", len(s.active_reqs()))
     c[1].metric("Reviewed", len(s.reviews))
     c[2].metric("Approved", len(s.approved_ids))
-    c[3].metric("Test cases", len([x for x in s.cases if x.status not in ("rejected", "obsolete")]))
-    c[4].metric("LLM tokens", s.usage.get("tokens", 0))
+    c[3].metric("Test conditions", len(s.live_conditions()))
+    c[4].metric("Test cases", len([x for x in s.cases if x.status not in ("rejected", "obsolete")]))
+    c[5].metric("LLM tokens", s.usage.get("tokens", 0))
     log = pd.DataFrame([x.model_dump() for x in s.log])
     if not log.empty:
         st.dataframe(
@@ -276,6 +361,8 @@ def page_changes() -> None:
         st.markdown(f"Editorial {x['id']} · {x['reason']}")
     st.write("Suspect test cases:", ", ".join(r["suspect_cases"]) or "none")
     st.write("Obsolete test cases:", ", ".join(r["obsolete_cases"]) or "none")
+    st.write("Suspect test conditions:", ", ".join(r.get("suspect_conditions", [])) or "none")
+    st.write("Obsolete test conditions:", ", ".join(r.get("obsolete_conditions", [])) or "none")
     if s.change_approved:
         st.success("Approved.")
         return
@@ -340,8 +427,109 @@ def page_gate1() -> None:
                 D.gate1_action(s, rid, "exclude", "excluded at Gate 1")
                 s.save(W.data)
                 st.rerun()
-    if not s.gate1_decided and st.button("Finish Gate 1 and design tests", type="primary"):
+    if not s.gate1_decided and st.button("Finish Gate 1 and analyse", type="primary"):
         D.gate1_done(s)
+        s.save(W.data)
+        advance(s)
+
+
+def page_conditions() -> None:
+    st.header("Test conditions (test analysis)")
+    s = current()
+    if not s or not s.conditions:
+        st.info("The test analysis agent derives test conditions after Gate 1.")
+        return
+    st.write(
+        "A test condition says **what** to test (ISTQB test analysis); the test cases designed next say **how**. "
+        "One condition can belong to several stories. Priority is risk-based: the story's priority, raised when "
+        "past defects hit the same behaviour."
+    )
+    live = s.live_conditions()
+    c = st.columns(4)
+    c[0].metric("Conditions", len(live))
+    c[1].metric("High priority", sum(k.priority == "high" for k in live))
+    c[2].metric("Shared by several stories", sum(len(k.req_ids) > 1 for k in live))
+    c[3].metric("Stories covered", f"{len({r for k in live for r in k.req_ids})} / {len(s.approved_ids)}")
+    suspect = [k for k in s.conditions if k.status == "suspect"]
+    if suspect:
+        st.warning(
+            "Suspect after a story change (replaced by the new analysis): "
+            + ", ".join(f"{k.id} {k.title}" for k in suspect)
+        )
+    df = pd.DataFrame(
+        [
+            {
+                "decision": "approve" if k.status in ("proposed", "approved") else "keep",
+                "select": False,
+                "id": k.id,
+                "title": k.title,
+                "stories": ", ".join(k.req_ids),
+                "priority": k.priority,
+                "description": k.description,
+                "techniques": ", ".join(k.technique_hints),
+                "reason": k.reason,
+                "notes": "; ".join(k.notes),
+                "status": k.status,
+            }
+            for k in live
+        ]
+    )
+    if df.empty:
+        st.warning("All conditions were removed.")
+    decided = s.conditions_approved
+    edited = st.data_editor(
+        df,
+        hide_index=True,
+        width="stretch",
+        disabled=decided or ["id", "reason", "notes", "status"],
+        column_config={
+            "decision": st.column_config.SelectboxColumn(options=["approve", "keep", "remove"]),
+            "select": st.column_config.CheckboxColumn("merge", help="Select two or more, then click Merge"),
+            "priority": st.column_config.SelectboxColumn(options=["high", "medium", "low"]),
+        },
+        key="tco_editor",
+    )
+    if decided:
+        st.success("Approved. Test design used these conditions.")
+        return
+    reason = st.text_input("Reason (needed to remove or merge)")
+    b = st.columns(2)
+    sel = [r["id"] for _, r in edited.iterrows() if r["select"]]
+    if b[0].button(f"Merge selected ({len(sel)})", disabled=len(sel) < 2 or not reason):
+        D.merge_conditions(s, sel, reason)
+        s.save(W.data)
+        st.rerun()
+    if b[1].button("Approve conditions and design tests", type="primary", key="approve_conditions"):
+        orig = df.set_index("id")
+        try:
+            for _, row in edited.iterrows():
+                o = orig.loc[row["id"]]
+                fields = ("title", "description", "priority", "stories", "techniques")
+                if row["decision"] == "remove":
+                    D.conditions_action(
+                        s, row["id"], "remove", reason=reason or "removed at conditions review"
+                    )
+                elif any(str(row[f] or "") != str(o[f] or "") for f in fields):
+                    D.conditions_action(
+                        s,
+                        row["id"],
+                        "edit",
+                        {
+                            "title": row["title"],
+                            "description": row["description"],
+                            "priority": row["priority"],
+                            "req_ids": [x.strip() for x in str(row["stories"]).split(",") if x.strip()],
+                            "technique_hints": [
+                                x.strip() for x in str(row["techniques"]).split(",") if x.strip()
+                            ],
+                        },
+                    )
+                elif row["decision"] == "approve":
+                    D.conditions_action(s, row["id"], "approve")
+        except D.DecisionError as e:
+            st.error(str(e))
+            return
+        D.conditions_done(s)
         s.save(W.data)
         advance(s)
 
@@ -353,17 +541,23 @@ def page_gate2() -> None:
         st.info("Gate 2 runs after test design and the quality judge.")
         return
     st.write(
-        f"Threshold: each approved story has tests and an average judge score ≥ {S.gates.gate2_min_judge}."
+        f"Threshold: each approved story has tests, an average judge score ≥ {S.gates.gate2_min_judge}, and every "
+        "test condition of the story is covered by at least one test case."
     )
     st.dataframe(
         pd.DataFrame([{"story": k, **v} for k, v in s.gate2.details["stories"].items()]), hide_index=True
     )
-    cases = [c for c in s.cases if c.status in ("proposed", "kept", "edited")]
+    titles = {k.id: k.title for k in s.conditions}
+    cases = sorted(
+        (c for c in s.cases if c.status in ("proposed", "kept", "edited")),
+        key=lambda c: (c.condition_ids[:1] or ["~"], c.id),  # grouped by test condition
+    )
     df = pd.DataFrame(
         [
             {
                 "decision": "keep" if (c.judge_score or 0) >= S.gates.gate2_min_judge else "reject",
                 "id": c.id,
+                "condition": ", ".join(f"{x} {titles.get(x, '')[:40]}" for x in c.condition_ids),
                 "story": c.req_id,
                 "technique": c.technique,
                 "title": c.title,
@@ -382,7 +576,7 @@ def page_gate2() -> None:
         df,
         hide_index=True,
         width="stretch",
-        disabled=["id", "story", "technique", "judge", "notes", "why"],
+        disabled=["id", "condition", "story", "technique", "judge", "notes", "why"],
         column_config={"decision": st.column_config.SelectboxColumn(options=["keep", "edit", "reject"])},
         key="g2editor",
     )
@@ -417,9 +611,10 @@ def page_bench() -> None:
         + ". Speed, cost and quality are measured; documentation only explains the result."
     )
     group = st.selectbox("Tool group", list(GROUPS), format_func=lambda g: f"{g} · {GROUPS[g]['task']}")
-    where = st.radio(
-        "Run on", ["GitHub Actions (recommended for 4 GB PCs)", "This computer"], horizontal=True
-    )
+    options = ["This computer"] if DEMO else ["GitHub Actions (recommended for 4 GB PCs)", "This computer"]
+    where = st.radio("Run on", options, horizontal=True)
+    if DEMO:
+        st.caption("Demo server: tools that are not installed here are listed as skipped, never estimated.")
     if where.startswith("GitHub"):
         repo = st.text_input("Repository (owner/name)", os.environ.get("GITHUB_REPOSITORY", ""))
         token = st.text_input(
@@ -498,15 +693,28 @@ def page_signoff() -> None:
     r = s.report
     m = r["metrics"]
     st.caption(f"Status: {r['status']} · run {s.run_id}")
-    c = st.columns(5)
+    c = st.columns(6)
     c[0].metric("Ready for test execution", "Yes" if m["ready"] else "No")
     c[1].metric("Stories approved", f"{m['approved']} / {m['stories']}")
-    c[2].metric("Test cases kept", m["cases_kept"])
-    c[3].metric("Coverage", f"{m['coverage']:.0%}")
-    c[4].metric("Judge average", m["judge_avg"])
+    c[2].metric("Test conditions", m.get("conditions_total", 0))
+    c[3].metric("Test cases kept", m["cases_kept"])
+    c[4].metric("Conditions covered", f"{m.get('condition_coverage', 0):.0%}")
+    c[5].metric("Judge average", m["judge_avg"])
     summary = st.text_area("Summary (AI-generated, edit if needed)", r["summary"]["text"], height=120)
     st.markdown("**Risks**\n" + "\n".join(f"- {x}" for x in r["risks"]))
-    st.dataframe(pd.DataFrame(r["traceability"]), hide_index=True, width="stretch")
+    st.markdown("**Traceability: story → test condition → test case**")
+    trace = [
+        {
+            "story": f"{t['req_id']} {t['title']}",
+            "approved": "override" if t["override"] else ("yes" if t["approved"] else "no"),
+            "test condition": f"{k['id']} {k['title']}" if k else "",
+            "test cases": ", ".join(k["cases"] if k else t["cases"]),
+            "suspect / obsolete": ", ".join(t["suspect"] + t["obsolete"] + t.get("suspect_conditions", [])),
+        }
+        for t in r["traceability"]
+        for k in (t.get("conditions") or [None])
+    ]
+    st.dataframe(pd.DataFrame(trace), hide_index=True, width="stretch")
     files = W.export(s)
     cols = st.columns(len(files))
     for col, (kind, path) in zip(cols, files.items(), strict=True):
@@ -538,6 +746,7 @@ def page_signoff() -> None:
     "Run monitor": page_monitor,
     "Change report": page_changes,
     "Gate 1 review": page_gate1,
+    "Test conditions": page_conditions,
     "Gate 2 review": page_gate2,
     "Tool benchmark": page_bench,
     "Sign off": page_signoff,

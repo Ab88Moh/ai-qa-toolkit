@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from .config import GatesCfg
-from .schemas import GateResult, Requirement, ReviewResult, TestCase
+from .schemas import GateResult, Requirement, ReviewResult, TestCase, TestCondition
 
 SEV_PENALTY = {"critical": 35, "major": 15, "minor": 5}
 
@@ -32,15 +32,28 @@ def gate1(reqs: list[Requirement], reviews: dict[str, ReviewResult], cfg: GatesC
     )
 
 
-def gate2(approved: list[Requirement], cases: list[TestCase], cfg: GatesCfg) -> GateResult:
+def gate2(
+    approved: list[Requirement],
+    cases: list[TestCase],
+    cfg: GatesCfg,
+    conditions: list[TestCondition] | None = None,
+) -> GateResult:
+    """Exit criteria per story: it has live cases, their judge average reaches the threshold, and every
+    test condition linked to the story is covered by at least one live case."""
     passed, failed, details = [], [], {}
+    live = [c for c in cases if c.status not in ("rejected", "obsolete", "suspect")]
+    covered = {cid for c in live for cid in c.condition_ids}
     for r in approved:
-        mine = [c for c in cases if c.req_id == r.id and c.status not in ("rejected", "obsolete", "suspect")]
+        mine = [c for c in live if c.req_id == r.id]
         scores = [c.judge_score for c in mine if c.judge_score is not None]
         avg = sum(scores) / len(scores) if scores else 0.0
-        ok = bool(mine) and avg >= cfg.gate2_min_judge
+        linked = [c.id for c in conditions or [] if r.id in c.req_ids]
+        open_ = [cid for cid in linked if cid not in covered]
+        ok = bool(mine) and avg >= cfg.gate2_min_judge and not open_
         (passed if ok else failed).append(r.id)
         details[r.id] = {"cases": len(mine), "judge_avg": round(avg, 2)}
+        if linked:
+            details[r.id].update(conditions=len(linked), uncovered_conditions=open_)
     return GateResult(
         gate="gate2",
         passed=not failed,

@@ -531,7 +531,8 @@ def design_generate(p: dict[str, Any]) -> dict[str, Any]:
         )
     elif t == "atdd":
         only = set(p.get("only") or [])
-        for c in s.get("acceptance_criteria", []):
+        items = s.get("acceptance_criteria", []) + (s.get("business_rules", []) if only else [])
+        for c in items:
             if only and c not in only:
                 continue
             g = re.match(
@@ -739,7 +740,49 @@ def judge_batch(p: dict[str, Any]) -> dict[str, Any]:
     return {"scores": out}
 
 
+def _condition_title(c: str) -> str:
+    """The whole criterion (shortened), so the condition keeps its 'if' or 'given' part."""
+    t = re.sub(r"^\s*(given|gegeben(?: sei)?)\s+", "", c.strip(), flags=re.I).rstrip(".")
+    t = t[0].upper() + t[1:] if t else c
+    return t if len(t) <= 90 else t[:87] + "…"
+
+
+def analysis_conditions(p: dict[str, Any]) -> dict[str, Any]:
+    """One condition per acceptance criterion and per business rule, with fitting technique hints."""
+    out = []
+    for s in p.get("stories", []):
+        story = analyse_story(s)
+        for kind, items in (
+            ("criterion", s.get("acceptance_criteria", [])),
+            ("rule", s.get("business_rules", [])),
+        ):
+            for c in items:
+                a = analyse_story({"goal": "", "acceptance_criteria": [c], "business_rules": []})
+                hints = choose_techniques(a, ["equivalence_partitioning", "boundary_value_analysis", "atdd"])
+                if story["conditions"] >= 2 and re.search(
+                    r"\b(if|when|and|or|wenn|falls|und|oder)\b", c, re.I
+                ):
+                    hints.append("decision_table")
+                if len(story["states"]) >= 2 and any(
+                    re.search(rf"\b{w}\b", c.lower()) for w in story["states"]
+                ):
+                    hints.append("state_transition")
+                out.append(
+                    {
+                        "title": _condition_title(c),
+                        "description": f"{s.get('title', '')}: {c}"
+                        if kind == "criterion"
+                        else f"Business rule: {c}",
+                        "req_ids": [s["id"]],
+                        "criteria": [c],
+                        "technique_hints": list(dict.fromkeys(hints)),
+                    }
+                )
+    return {"conditions": out}
+
+
 HANDLERS: dict[str, Handler] = {
+    "analysis.conditions": analysis_conditions,
     "design.plan": design_plan,
     "judge.batch": judge_batch,
     "agent.decide": agent_decide,

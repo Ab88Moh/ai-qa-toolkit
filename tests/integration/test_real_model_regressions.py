@@ -137,7 +137,9 @@ def test_generic_titles_fall_back_to_the_section_heading():
 def test_not_ready_when_gate2_failed(ws):
     s = ws.import_file(SAMPLES / "requirements_v1.pdf", max_stories=2)
     ws.confirm(s)
-    ws.run(s)
+    assert ws.run(s) == "conditions_review"
+    D.conditions_done(s)
+    assert ws.run(s) == "gate2_review"
     D.gate2_done(s, 4.0)
     ws.run(s)
     assert s.report["metrics"]["ready"]
@@ -149,7 +151,9 @@ def test_not_ready_when_gate2_failed(ws):
 def test_ai_summary_with_invented_numbers_is_replaced(ws):
     s = ws.import_file(SAMPLES / "requirements_v1.pdf", max_stories=2)
     ws.confirm(s)
-    ws.run(s)
+    assert ws.run(s) == "conditions_review"
+    D.conditions_done(s)
+    assert ws.run(s) == "gate2_review"
     D.gate2_done(s, 4.0)
     ws.run(s)
     m = metrics(s, ws.settings)
@@ -181,6 +185,8 @@ def test_technique_reasons_are_not_repeated_after_retries(ws):
     ws._llm = Strict()
     s = ws.import_file(SAMPLES / "requirements_v1.pdf", max_stories=1)
     ws.confirm(s)
+    ws.run(s)
+    D.conditions_done(s)
     ws.run(s)
     rid = s.approved_ids[0]
     assert s.retries[rid] == 2

@@ -84,6 +84,13 @@ def ingest_knowledge(store: KnowledgeStore, root: str | Path, manifest_path: str
     """Index every file under knowledge/<samples|private>/<domain|tests|defects|tools>/ whose hash changed."""
     root, manifest_path = Path(root), Path(manifest_path)
     manifest: dict[str, str] = json.loads(manifest_path.read_text()) if manifest_path.exists() else {}
+    stats = store.stats()
+    for key in list(
+        manifest
+    ):  # the index was lost (deleted folder, in-memory store): index these files again
+        coll = FOLDER_COLLECTION.get(Path(key).parent.name)
+        if coll and stats.get(coll, 0) == 0:
+            del manifest[key]
     seen, added, skipped = set(), 0, 0
     for path in sorted(root.glob("*/*/*")):
         folder = path.parent.name

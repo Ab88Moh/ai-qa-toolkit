@@ -21,6 +21,7 @@ table{border-collapse:collapse;width:100%;font-size:13px}th{text-align:left;bord
 <div class="kpi">
 <div><b>{{ 'Yes' if r.metrics.ready else 'No' }}</b>ready for test execution</div>
 <div><b>{{ r.metrics.approved }} / {{ r.metrics.stories }}</b>stories approved</div>
+<div><b>{{ r.metrics.conditions_total }}</b>test conditions</div>
 <div><b>{{ r.metrics.cases_kept }}</b>test cases kept</div>
 <div><b>{{ '%.0f' % (r.metrics.coverage * 100) }}%</b>approved stories covered</div>
 <div><b>{{ r.metrics.judge_avg }}</b>average judge score / 5</div>
@@ -33,21 +34,28 @@ table{border-collapse:collapse;width:100%;font-size:13px}th{text-align:left;bord
 </table>
 {% if r.overrides %}<p class="warn">Overrides:</p><ul>{% for k, v in r.overrides.items() %}<li>{{ k }}: {{ v }}</li>{% endfor %}</ul>{% endif %}
 
-<h2>3 · Test design</h2>
+<h2>3 · Test analysis (test conditions)</h2>
+{% if r.conditions %}<p>{{ r.metrics.conditions_total }} test conditions{% if r.metrics.conditions_shared %} ({{ r.metrics.conditions_shared }} shared by several stories){% endif %} · priority {% for p, n in r.metrics.conditions_by_priority.items() %}{{ p }} {{ n }}{% if not loop.last %}, {% endif %}{% endfor %} · edited {{ r.metrics.conditions_edited }} · removed {{ r.metrics.conditions_removed }} · covered by test cases {{ '%.0f' % (r.metrics.condition_coverage * 100) }}%</p>
+<table><tr><th>ID</th><th>Test condition</th><th>Stories</th><th>Priority (risk)</th><th>Status</th><th>Test cases</th></tr>
+{% for k in r.conditions %}<tr><td>{{ k.id }}</td><td>{{ k.title }}{% if k.notes %}<br><span class="mute">{{ k.notes|join('; ') }}</span>{% endif %}</td><td>{{ k.stories|join(', ') }}</td><td>{{ k.priority }}<br><span class="mute">{{ k.reason }}</span></td><td>{{ k.status }}</td><td>{% if k.cases %}{{ k.cases|join(', ') }}{% elif k.status in ('approved', 'edited') %}<span class="warn">none</span>{% else %}—{% endif %}</td></tr>{% endfor %}</table>
+{% else %}<p class="mute">No test conditions in this run.</p>{% endif %}
+
+<h2>4 · Test design</h2>
 <p>{% for t, n in r.metrics.by_technique.items() %}{{ t }}: {{ n }}{% if not loop.last %} · {% endif %}{% endfor %}</p>
 <table><tr><th>Story</th><th>Technique decisions</th></tr>
 {% for rid, why in r.design_rationale.items() %}<tr><td>{{ rid }}</td><td>{% for w in why %}{{ w.tool }}: {{ w.why }}<br>{% endfor %}</td></tr>{% endfor %}</table>
 
-<h2>4 · Coverage and traceability</h2>
-<table><tr><th>Story</th><th>Approved</th><th>Test cases</th><th>Suspect / obsolete</th></tr>
-{% for t in r.traceability %}<tr><td>{{ t.req_id }} {{ t.title }}</td><td>{{ 'override' if t.override else ('yes' if t.approved else 'no') }}</td><td>{{ t.cases|join(', ') or '—' }}</td><td>{{ (t.suspect + t.obsolete)|join(', ') }}</td></tr>{% endfor %}</table>
+<h2>5 · Coverage and traceability</h2>
+<p class="mute">Story → test condition → test case.</p>
+<table><tr><th>Story</th><th>Approved</th><th>Test condition → test cases</th><th>Suspect / obsolete</th></tr>
+{% for t in r.traceability %}<tr><td>{{ t.req_id }} {{ t.title }}</td><td>{{ 'override' if t.override else ('yes' if t.approved else 'no') }}</td><td>{% for k in t.conditions %}{{ k.id }} {{ k.title }} → {{ k.cases|join(', ') or 'none' }}<br>{% else %}{{ t.cases|join(', ') or '—' }}{% endfor %}</td><td>{{ (t.suspect + t.obsolete + t.suspect_conditions)|join(', ') }}</td></tr>{% endfor %}</table>
 
-<h2>5 · Quality of generated tests</h2>
+<h2>6 · Quality of generated tests</h2>
 <p>Kept {{ r.metrics.cases_kept }} · edited {{ r.metrics.cases_edited }} · rejected {{ r.metrics.cases_rejected }} · retries {{ r.metrics.retries }} · ungrounded {{ r.metrics.ungrounded }}</p>
-<table><tr><th>ID</th><th>Technique</th><th>Title</th><th>Expected result</th><th>Judge</th></tr>
-{% for c in cases %}<tr><td>{{ c.id }}</td><td>{{ c.technique }}</td><td>{{ c.title }}</td><td>{{ c.expected_result }}</td><td>{{ c.judge_score }}</td></tr>{% endfor %}</table>
+<table><tr><th>ID</th><th>Conditions</th><th>Technique</th><th>Title</th><th>Expected result</th><th>Judge</th></tr>
+{% for c in cases %}<tr><td>{{ c.id }}</td><td>{{ c.condition_ids|join(', ') }}</td><td>{{ c.technique }}</td><td>{{ c.title }}</td><td>{{ c.expected_result }}</td><td>{{ c.judge_score }}</td></tr>{% endfor %}</table>
 
-<h2>6 · Tool selection</h2>
+<h2>7 · Tool selection</h2>
 {% if r.tool_selection and r.tool_selection.comparison is defined and not r.tool_selection.comparison %}<p class="warn">{{ r.tool_selection.explanation }}</p>
 <table><tr><th>Tool</th><th>Seconds</th><th>CPU s</th><th>Peak MB</th><th>Quality</th></tr>
 {% for m in r.tool_selection.measured %}<tr><td>{{ m.tool }}</td><td>{{ m.raw.seconds }}</td><td>{{ m.raw.cpu_seconds }}</td><td>{{ m.raw.peak_mb }}</td><td>{{ m.raw.quality }}</td></tr>{% endfor %}</table>
@@ -55,19 +63,19 @@ table{border-collapse:collapse;width:100%;font-size:13px}th{text-align:left;bord
 {% for x in r.tool_selection.ranking %}<tr><td>{{ x.tool }}</td><td>{{ '%.0f' % x.total }}</td><td>{{ '%.0f' % x.scores.quality }}</td><td>{{ '%.0f' % x.scores.speed }}</td><td>{{ '%.0f' % x.scores.cost }}</td><td>{{ '%.0f' % x.scores.effort }}</td></tr>{% endfor %}</table>
 <p class="mute">All scores measured; documentation used only for explanations.</p>{% else %}<p class="mute">No benchmark in this run.</p>{% endif %}
 
-<h2>7a · Changes since the last version</h2>
-{% if r.changes %}<p>Added {{ r.changes.added|length }} · changed {{ r.changes.changed|length }} · editorial {{ r.changes.editorial|length }} · deleted {{ r.changes.deleted|length }} · suspect tests {{ r.changes.suspect_cases|length }} · obsolete tests {{ r.changes.obsolete_cases|length }}</p>{% else %}<p class="mute">First version.</p>{% endif %}
+<h2>8 · Changes since the last version</h2>
+{% if r.changes %}<p>Added {{ r.changes.added|length }} · changed {{ r.changes.changed|length }} · editorial {{ r.changes.editorial|length }} · deleted {{ r.changes.deleted|length }} · suspect tests {{ r.changes.suspect_cases|length }} · obsolete tests {{ r.changes.obsolete_cases|length }} · suspect conditions {{ (r.changes.suspect_conditions or [])|length }} · obsolete conditions {{ (r.changes.obsolete_conditions or [])|length }}</p>{% else %}<p class="mute">First version.</p>{% endif %}
 
-<h2>7 · Deviations and impediments</h2>
+<h2>9 · Deviations and impediments</h2>
 {% if r.deviations %}<ul>{% for d in r.deviations %}<li>{{ d }}</li>{% endfor %}</ul>{% else %}<p class="mute">None.</p>{% endif %}
 
-<h2>8 · Remaining risks</h2><p class="mute">Derived from the metrics by code.</p><ul>{% for x in r.risks %}<li>{{ x }}</li>{% endfor %}</ul>
+<h2>10 · Remaining risks</h2><p class="mute">Derived from the metrics by code.</p><ul>{% for x in r.risks %}<li>{{ x }}</li>{% endfor %}</ul>
 
-<h2>9 · AI usage and audit trail</h2>
+<h2>11 · AI usage and audit trail</h2>
 <p class="mute">{{ r.usage }}</p>
 <table><tr><th>Time</th><th>Point</th><th>Target</th><th>Action</th><th>Reason</th><th>User</th></tr>
 {% for d in r.audit %}<tr><td>{{ d.time }}</td><td>{{ d.point }}</td><td>{{ d.target }}</td><td>{{ d.action }}</td><td>{{ d.reason }}</td><td>{{ d.user }}</td></tr>{% endfor %}</table>
 
-<h2>10 · Testware produced</h2><p>test_cases.xlsx · test_cases.csv · test_cases.json · report.json · this report</p>
-<h2>11 · Lessons learned</h2><ul>{% for x in r.lessons %}<li>{{ x }}</li>{% endfor %}</ul>
+<h2>12 · Testware produced</h2><p>test_cases.xlsx (test cases, test conditions, traceability) · test_cases.csv · test_cases.json · report.json · this report</p>
+<h2>13 · Lessons learned</h2><ul>{% for x in r.lessons %}<li>{{ x }}</li>{% endfor %}</ul>
 </main></body></html>

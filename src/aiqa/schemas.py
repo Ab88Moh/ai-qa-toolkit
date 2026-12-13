@@ -80,6 +80,26 @@ class Rewrite(BaseModel):
     questions: list[str] = Field(default_factory=list)
 
 
+class TestCondition(BaseModel):
+    """ISTQB test analysis: WHAT to test. A condition can trace to several stories; test cases are designed for it."""
+
+    __test__ = False  # not a pytest class
+
+    id: str
+    title: str
+    description: str = ""
+    req_ids: list[str] = Field(default_factory=list)  # one or more stories
+    criteria: list[str] = Field(
+        default_factory=list
+    )  # the acceptance criteria / rules it covers, word for word
+    technique_hints: list[str] = Field(default_factory=list)
+    priority: str = "medium"  # high | medium | low (risk-based)
+    reason: str = ""  # why it exists and why this priority
+    lang: str = "en"
+    status: str = "proposed"  # proposed | approved | edited | removed | suspect | obsolete
+    notes: list[str] = Field(default_factory=list)
+
+
 class TestStep(BaseModel):
     __test__ = False  # not a pytest class
 
@@ -102,6 +122,7 @@ class TestCase(BaseModel):
     lang: str = "en"
     rationale: str = ""
     sources: list[str] = Field(default_factory=list)  # RAG chunk ids that support the expected result
+    condition_ids: list[str] = Field(default_factory=list)  # test conditions this case covers
     status: str = "proposed"  # proposed | kept | edited | rejected | suspect | obsolete
     judge_score: float | None = None
     judge_notes: list[str] = Field(default_factory=list)

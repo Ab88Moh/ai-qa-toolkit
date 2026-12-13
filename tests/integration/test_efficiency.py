@@ -14,6 +14,8 @@ def full_run(ws):
     ws.confirm(s)
     ws.run(s)
     D.gate1_done(s)
+    assert ws.run(s) == "conditions_review"
+    D.conditions_done(s)
     ws.run(s)
     D.gate2_done(s, 4.0)
     assert ws.run(s) == "sign_off"
@@ -76,6 +78,9 @@ def test_max_stories_and_readiness(ws):
     assert any(x.agent == "review" and x.action == "score" for x in steps)
     D.gate1_done(s)  # 'Session timeout' stays unapproved
     ws.run(s, steps.append)
+    D.conditions_done(s)
+    ws.run(s, steps.append)
+    assert any(x.agent == "test_analysis" and x.action == "conditions" for x in steps)
     D.gate2_done(s, 4.0)
     ws.run(s, steps.append)
     m = s.report["metrics"]

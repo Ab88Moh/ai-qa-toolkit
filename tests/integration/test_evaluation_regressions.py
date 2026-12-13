@@ -101,3 +101,29 @@ def test_structural_rules_without_a_model():
     assert "No role" in texts and "No benefit" in texts
     f = checks.requirement_findings("t", "g", ["confirmed by one holder and/or both holders"], [], "b", "r")
     assert any("and/or" in x["text"] for x in f)
+
+
+def test_number_topic_comes_from_the_same_sentence():
+    story = (
+        "Given a customer is inactive, when 10 minutes have passed, then the session ends\n"
+        "Given 9 minutes of inactivity, then a warning dialog is shown"
+    )
+    policy = {
+        "source": "security_policy.md",
+        "text": "## 3 Sessions A session ends after 10 minutes without user "
+        "activity. One minute before the end, a warning dialog is shown.",
+    }
+    assert (
+        checks.number_conflicts(story, [policy]) == []
+    )  # 9 min (warning) is not the 10 min of 'session ends'
+
+
+def test_accepted_placeholder_proposal_is_counted_once(store, reqs_v1):
+    from conftest import by_title
+
+    from aiqa.agents.review import ReviewAgent
+
+    r = by_title(reqs_v1, "Session timeout").model_copy(deep=True)
+    r.acceptance_criteria = ["Given a customer, then the session ends after a [measurable value] time"]
+    rv = ReviewAgent(MockLLM(), store).review(r)
+    assert sum(1 for f in rv.findings if str(f.severity) == "critical") == 1

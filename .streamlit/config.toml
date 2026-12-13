@@ -1,0 +1,6 @@
+# Streamlit settings for the AI QA Toolkit GUI
+[browser]
+gatherUsageStats = false   # do not send usage statistics to Streamlit
+
+[server]
+maxUploadSize = 50          # MB, enough for requirement PDFs

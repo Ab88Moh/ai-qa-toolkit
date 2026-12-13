@@ -1,13 +1,15 @@
-"""Agent 3 · Test design: decides which ISTQB techniques fit a story, retrieves business rules and
-similar past tests (RAG), generates test cases per technique, checks coverage and closes gaps."""
+"""Agent 4 · Test design: decides which ISTQB techniques fit a story, retrieves business rules and
+similar past tests (RAG), generates test cases per technique for the story's approved test conditions,
+links every case to the conditions it covers, checks coverage and closes gaps."""
 
 from __future__ import annotations
 
 import re
 from typing import Any
 
+from .. import checks
 from ..llm.mock import analyse_story, choose_techniques
-from ..schemas import Requirement, TestCase, TestStep
+from ..schemas import Requirement, TestCase, TestCondition, TestStep
 from .base import ToolAgent
 from .review import STORY_FIELDS
 
@@ -89,6 +91,9 @@ class TestDesignAgent(ToolAgent):
                         "technique": t,
                         "context": ctx,
                         "only": only or [],
+                        "conditions": [
+                            {"id": c.id, "title": c.title, "criteria": c.criteria} for c in self.conditions
+                        ],
                         "examples": [
                             x["text"]
                             for x in self.last("retrieve_similar_tests", [])
@@ -106,6 +111,7 @@ class TestDesignAgent(ToolAgent):
             tools[f"gen_{t}"] = make_gen(t)
 
         def check_coverage() -> dict[str, Any]:
+            linked = {cid for x in self.cases for cid in x.condition_ids}
             uncovered = []
             for c in self.req.acceptance_criteria:
                 ct = _tokens(c)
@@ -116,9 +122,13 @@ class TestDesignAgent(ToolAgent):
                 )
                 if not hit:
                     uncovered.append(c)
+            open_conditions = [c for c in self.conditions if c.id not in linked]
+            for c in open_conditions:  # a condition without a case: its criteria are gaps too
+                uncovered += [k for k in (c.criteria or [c.title]) if k not in uncovered]
             return {
                 "criteria": len(self.req.acceptance_criteria),
                 "uncovered": uncovered,
+                "uncovered_conditions": [c.id for c in open_conditions],
                 "n_cases": len(self.cases),
             }
 
@@ -147,14 +157,36 @@ class TestDesignAgent(ToolAgent):
                     lang=self.req.lang if self.lang_out == "auto" else self.lang_out,
                     rationale=str(x.get("rationale", "")),
                     sources=list(x.get("sources", [])),
+                    condition_ids=self._link(x),
                 )
             )
 
+    def _link(self, x: dict[str, Any]) -> list[str]:
+        """The conditions a case covers: the model's choice if valid, otherwise the closest condition (code)."""
+        if not self.conditions:
+            return []
+        valid = {c.id for c in self.conditions}
+        given = [str(c) for c in x.get("condition_ids", []) or [] if str(c) in valid]
+        if given:
+            return list(dict.fromkeys(given))
+        text = " ".join(
+            [str(x.get("title", "")), str(x.get("expected_result", "")), str(x.get("rationale", ""))]
+            + [str(s.get("action", "")) for s in x.get("steps", []) if isinstance(s, dict)]
+            + [str(p) for p in x.get("preconditions", [])]
+        )
+        best = max(self.conditions, key=lambda c: checks.overlap(" ".join([c.title, *c.criteria]), text))
+        return [best.id]
+
     def design(
-        self, req: Requirement, existing: list[TestCase] | None = None, feedback: list[str] | None = None
+        self,
+        req: Requirement,
+        existing: list[TestCase] | None = None,
+        feedback: list[str] | None = None,
+        conditions: list[TestCondition] | None = None,
     ) -> tuple[list[TestCase], list[dict[str, str]]]:
-        """Return (new test cases, technique decisions with reasons)."""
+        """Return (new test cases, technique decisions with reasons). Cases link to the given test conditions."""
         self.req, self.cases, self.all_cases, self._gen_calls = req, [], existing or [], 0
+        self.conditions = conditions or []
         self.feedback = feedback or []
         if self.mode == "efficient":
             hist = self._efficient()
@@ -181,6 +213,10 @@ class TestDesignAgent(ToolAgent):
                 "analysis": analysis,
                 "techniques": self.techniques,
                 "domain_rules": [x["text"][:300] for x in self.last("retrieve_domain_rules", [])],
+                "conditions": [
+                    {"id": c.id, "title": c.title, "technique_hints": c.technique_hints}
+                    for c in self.conditions
+                ],
             },
             temperature=0.0,
         )
@@ -200,9 +236,8 @@ class TestDesignAgent(ToolAgent):
             )
             first = False
         cov = self.call(tools, "check_coverage", why="Every criterion needs at least one test.")
-        if cov.get("uncovered") and "atdd" in self.techniques:
-            self.call(
-                tools, "gen_atdd", {"only": cov["uncovered"]}, "Close coverage gaps with acceptance tests."
-            )
+        gaps = cov.get("uncovered", [])
+        if gaps and "atdd" in self.techniques:
+            self.call(tools, "gen_atdd", {"only": gaps}, "Close coverage gaps with acceptance tests.")
             self.call(tools, "check_coverage", why="Re-check after closing gaps.")
         return self.history
