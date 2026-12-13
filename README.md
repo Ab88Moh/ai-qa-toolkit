@@ -15,7 +15,9 @@ A requirements PDF (free text, English and/or German) or an Excel sheet goes in.
 
 Everything runs without paid accounts: a rule-based **mock LLM** on a small laptop, **Ollama** models in GitHub Actions or Codespaces. OpenAI and Anthropic adapters are optional and used only if you add a key.
 
-> Architecture diagram: [`docs/architecture.html`](docs/architecture.html) (open in a browser).
+![Architecture: people and decision points, orchestrator, 7 agents and 2 gates, models and RAG, outputs](docs/img/architecture-diagram.png)
+
+> Full architecture page with all tables (agents, code checks, report, GUI pages): [`docs/architecture.html`](docs/architecture.html). Download it and open it in a browser.
 > Windows setup: [`docs/SETUP-windows.md`](docs/SETUP-windows.md).
 > Manual GUI test with expected results: [`docs/MANUAL-TEST.md`](docs/MANUAL-TEST.md).
 > Public demo (portfolio link): [`docs/DEPLOY-DEMO.md`](docs/DEPLOY-DEMO.md). Locally: `AIQA_DEMO=1 streamlit run gui/app.py`.
@@ -167,14 +169,14 @@ condition, conditions covered by a case) and the impact analysis. The output als
 similarity of the known duplicate pairs next to the most similar non-duplicate pairs, so the duplicate threshold
 (`rag.duplicate_threshold`) can be set from measured values. To measure a real model, run **Actions → Evaluate**.
 
-| Measure | mock (offline) | qwen2.5:3b, run 1 | qwen2.5:3b, run 2 |
-|---|---|---|---|
-| stories extracted | 32/32 | 32/32 | 32/32 |
-| criteria copied correctly | 32/32 | 25/32 | **32/32** |
-| defect detection percentage | 76.2% | 60% | **76.2%** (rules 13/14, llm 3/5, rag 0/2) |
-| Gate 1 as expected | 22/24 | 23/24 | 16/24: 8 clean stories failed (see below) |
-| impact analysis v2 | 32/32 | 17/32 | **31/32** |
-| LLM calls (review stage + v2) | 98 | 96 | 96 |
+| Measure | mock (offline) | qwen2.5:3b, run 1 | run 2 | run 3 |
+|---|---|---|---|---|
+| stories extracted | 32/32 | 32/32 | 32/32 | 34 (model split S13) |
+| criteria copied correctly | 32/32 | 25/32 | **32/32** | 31/32 |
+| defect detection percentage | 76.2% | 60% | 76.2% | **85.7%** (rules 14/14, llm 2/5, rag 2/2) |
+| Gate 1 as expected | 22/24 | 23/24 | 16/24 | 18/24 |
+| impact analysis v2 | 32/32 | 17/32 | 31/32 | 31/32 |
+| LLM calls (review stage + v2) | 98 | 96 | 96 | 103 |
 | criteria covered by a test condition (full stage) | 54/54 | – | new in v0.3 |
 | test conditions covered by a test case (full stage) | 55/55 | – | new in v0.3 |
 
@@ -197,6 +199,14 @@ The second run (`tests/integration/test_second_evaluation.py`) confirmed those f
 called "unchanged". Fixes: model findings must quote the story (grounding), an extracted role or benefit must exist in
 the document, duplicates are candidates from 0.72 that one model call confirms, and the document text decides
 "unchanged". The evaluation now prints the findings behind every wrong Gate 1 decision.
+
+Run 3 (`tests/integration/test_third_evaluation.py`) found both duplicates and 85.7 % of the defects; the printed
+findings showed why 6 clean stories still failed Gate 1: both stories of a duplicate pair got the major finding, the
+domain check called "the story does not mention the lockout policy" a contradiction, and the checklist claimed that
+present parts were missing. Fixes: only the later story of a duplicate pair gets the major finding; domain findings
+must quote the story, be about its topic and state a conflict (not an absence); missing parts are left to the rule
+check. The model's split of a single story is undone (splitting is the author's decision), and a change of numbers
+or a filled placeholder (TBD → 30 days) is "changed" by code.
 
 ## Tool benchmarks
 

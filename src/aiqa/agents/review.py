@@ -41,6 +41,7 @@ class ReviewAgent(ToolAgent):
         self.store = store
         self.dup_threshold = dup_threshold
         self._pairs: dict[tuple[str, str], dict[str, Any]] = {}  # duplicate decisions, asked once per pair
+        self.order: dict[str, int] = {}  # position of each story in the document (set by the orchestrator)
         self.req: Requirement | None = None
 
     def tools(self):
@@ -77,12 +78,22 @@ class ReviewAgent(ToolAgent):
                 checked.append({"story": h["story_id"], "similarity": round(h["score"], 3), **d})
                 if not d.get("duplicate"):
                     continue
-                out.append(
+                other = str(h["story_id"])
+                later = (
+                    self.order[r.id] > self.order[other]
+                    if r.id in self.order and other in self.order
+                    else r.id > other
+                )
+                out.append(  # the later story is the duplicate; the earlier one only gets a note
                     {
                         "type": "consistency",
-                        "severity": "major",
-                        "text": f"Possible duplicate of {h['story_id']} '{h.get('title', '')}' "
-                        f"(similarity {h['score']:.2f}; {d.get('reason', 'same requirement')}).",
+                        "severity": "major" if later else "minor",
+                        "text": (
+                            f"Possible duplicate of {other} '{h.get('title', '')}' "
+                            if later
+                            else f"Has a possible duplicate later in the document: {other} '{h.get('title', '')}' "
+                        )
+                        + f"(similarity {h['score']:.2f}; {d.get('reason', 'same requirement')}).",
                         "evidence": h.get("title", ""),
                     }
                 )
@@ -154,14 +165,29 @@ class ReviewAgent(ToolAgent):
         story_text = " ".join(
             [req.title, req.role, req.goal, req.benefit, *req.acceptance_criteria, *req.business_rules]
         )
-        checklist = (self.last("checklist_review") or {}).get("findings", [])
-        for (
-            f
-        ) in checklist:  # grounding: a model finding must quote the story (as the judge checks test cases)
-            if isinstance(f, dict) and not grounded(str(f.get("evidence", "")), story_text):
+        checklist = [
+            f for f in (self.last("checklist_review") or {}).get("findings", []) if isinstance(f, dict)
+        ]
+        consistency = [
+            f for f in (self.last("check_consistency") or {}).get("findings", []) if isinstance(f, dict)
+        ]
+        for f in checklist + consistency:  # grounding: a model finding must quote the story
+            if not grounded(str(f.get("evidence", "")), story_text):
                 f["severity"] = "minor"
                 f["text"] = f"{f.get('text', '')} (evidence not found in the story: lowered to minor by code)"
-        raw = rules + [f for f in llm if isinstance(f, dict) and not same_as_rule(f)]
+        for f in consistency:  # a contradiction must be about this story's topic and state a conflict
+            text = str(f.get("text", ""))
+            if ABSENCE.search(text):
+                f["drop"] = "the story not mentioning a rule is no contradiction"
+            elif checks.overlap(text, story_text) < 0.3 and str(f.get("severity")) != "minor":
+                f["severity"] = "minor"
+                f["text"] = f"{text} (not about this story's topic: lowered to minor by code)"
+        for (
+            f
+        ) in checklist:  # the rule check owns missing parts; the model often claims a present part is missing
+            if MISSING_PART.search(str(f.get("text", ""))):
+                f["drop"] = "missing parts are checked by rules"
+        raw = rules + [f for f in llm if isinstance(f, dict) and not f.get("drop") and not same_as_rule(f)]
         findings: list[Finding] = []
         for f in raw:
             try:
@@ -194,3 +220,16 @@ def grounded(evidence: str, story: str) -> bool:
     if e in re.sub(r"\s+", " ", story.lower()):
         return True
     return checks.overlap(e, story) >= 0.6 or not re.search(r"[a-zäöüß]{3,}", e)
+
+
+ABSENCE = re.compile(
+    r"does not (mention|specify|include|refer|address)|not mentioned|no information|do(es)? not provide"
+    r"|nicht erwähnt|keine angabe|enthält keine",
+    re.I,
+)
+MISSING_PART = re.compile(
+    r"\b(no|lacks?( an?)?|missing|without( an?)?|kein(e|en)?|fehlt|fehlende?)\s+(the\s+)?"
+    r"(goal|benefit|role|acceptance criteria|ziel|nutzen|rolle|akzeptanzkriterien)\b"
+    r"|\b(goal|benefit|role|acceptance criteria) (is|are) (missing|not (provided|given|specified))",
+    re.I,
+)

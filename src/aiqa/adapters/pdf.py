@@ -205,6 +205,17 @@ def read_pdf(
             {"heading": sec.heading, "section_text": sec.text, "pages": sec.pages, "lang": lang},
         )
         stories = [st for st in out.get("stories", []) if isinstance(st, dict)]
+        split_note = ""
+        if len(stories) > 1 and len(story_starts(sec.text + "\n")) == 1:
+            # the document has ONE story here; splitting it is the author's decision, not the extraction's
+            first = dict(stories[0])
+            first["goal"] = "; ".join(dict.fromkeys(st.get("goal", "") for st in stories if st.get("goal")))
+            first["acceptance_criteria"] = [c for st in stories for c in st.get("acceptance_criteria", [])]
+            first["business_rules"] = [c for st in stories for c in st.get("business_rules", [])]
+            split_note = (
+                f"The model split this story into {len(stories)}; kept as one story as in the document"
+            )
+            stories = [first]
         verbatim = _verbatim(sec.text, stories)
         say(f"section '{sec.heading or '(start)'}' (pages {sec.pages}): {len(stories)} stories")
         for st in stories:
@@ -237,7 +248,8 @@ def read_pdf(
                     section_text=sec.text,
                 ),
                 adapter_notes=[f"Extracted from section '{sec.heading or '(no heading)'}', pages {sec.pages}"]
-                + (["Criteria copied word for word from the document"] if verbatim else []),
+                + (["Criteria copied word for word from the document"] if verbatim else [])
+                + ([split_note] if split_note else []),
             )
             # the model must not invent a role or a benefit: keep them only if the document has such a clause
             if req.benefit and not BENEFIT_CLAUSE.search(sec.text):

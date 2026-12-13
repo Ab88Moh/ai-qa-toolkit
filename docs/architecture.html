@@ -300,7 +300,7 @@ html{scroll-padding-top:24px}
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
 /* ---------- diagram ---------- */
-const lanes=[[0,115,'People & entry','GUI or CI',''],[115,75,'Orchestrator','agent 0','alt'],[190,230,'Pipeline steps','6 agents, 2 code, 2 gates',''],[420,120,'Models & tools','free, no paid accounts','alt'],[540,110,'Outputs','published files','']];
+const lanes=[[0,115,'People & entry','GUI or CI',''],[115,75,'Orchestrator','agent 0','alt'],[190,230,'Pipeline steps','7 agents, 2 code, 2 gates',''],[420,120,'Models & tools','free, no paid accounts','alt'],[540,110,'Outputs','published files','']];
 const box=(x,y,w,h,t,s,k)=>`<rect class="box ${k||''}" x="${x}" y="${y}" width="${w}" height="${h}"/><text class="t1" x="${x+w/2}" y="${y+h/2-3}" text-anchor="middle">${esc(t)}</text><text class="t2" x="${x+w/2}" y="${y+h/2+13}" text-anchor="middle">${esc(s)}</text>`;
 const person=(x,y)=>`<circle class="hu" cx="${x}" cy="${y}" r="11"/><circle cx="${x}" cy="${y-3.5}" r="3" fill="#fff"/><path d="M${x-5.5} ${y+6}Q${x} ${y-2} ${x+5.5} ${y+6}Z" fill="#fff"/>`;
 let h=`<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>`;
@@ -336,7 +336,7 @@ h+=[[520,'Gate 1','score ≥ 70'],[1000,'Gate 2','judge ≥ 4/5']].map(([cx,t,s]
 /* human dotted links */
 h+=['M520 88V218','M700 88V215','M1000 88V218','M1160 88V215'].map(d=>`<path class="hl" d="${d}"/>`).join('');
 /* outputs */
-const outs=[[130,'requirements.json','validated stories'],[290,'Review report','findings, severity'],[450,'Test conditions','priority, linked stories'],[610,'Test cases','CSV · XLSX · JSON'],[770,'Traceability','story → condition → case'],[930,'Tool ranking','scores, evidence'],[1090,'Completion report','HTML · XLSX']];
+const outs=[[130,'requirements.json','validated stories'],[290,'Review report','findings, severity'],[450,'Test conditions','priority, linked stories'],[610,'Test cases','CSV · XLSX · JSON'],[770,'Traceability','story→condition→case'],[930,'Tool ranking','scores, evidence'],[1090,'Completion report','HTML · XLSX']];
 h+=`<path class="ln" d="M1230 248H1242V550H200"/>`;
 h+=outs.map(([x])=>`<path class="ln" d="M${x+70} 550V570" marker-end="url(#ah)"/>`).join('');
 h+=outs.map(([x,t,s])=>box(x,574,140,56,t,s)).join('');
@@ -354,7 +354,7 @@ document.getElementById('flow').innerHTML=h;
 const fill=(id,rows)=>{document.getElementById(id).innerHTML=rows.map(r=>`<tr>${r.map(c=>`<td>${esc(c)}</td>`).join('')}</tr>`).join('')};
 fill('agentRows',[
  ['0 · Orchestrator','Run request → run plan, final state','dispatch(agent), retry(step), read_state','Test management: planning, monitoring and control (ch. 5)','Cannot pass a gate itself; max 40 steps per run'],
- ['1 · Review','Stories → findings + testability score','rule_check (code), find_similar_stories (RAG), checklist_review, retrieve_context, check_numbers (code), check_consistency','Static testing, checklist-based review (ch. 3)','Rule findings have a fixed severity; model findings that repeat a rule finding are merged; the score is computed from the findings by code'],
+ ['1 · Review','Stories → findings + testability score','rule_check (code), find_similar_stories (RAG + one model call per candidate pair), checklist_review, retrieve_context, check_numbers (code), check_consistency','Static testing, checklist-based review (ch. 3)','Rule findings have a fixed severity; model findings must quote the story (else minor), repeats of a rule finding are merged, claims of missing parts are left to the rules; the score is computed from the findings by code'],
  ['2 · Rewrite','Failed stories → proposed Given/When/Then + questions','retrieve_glossary, rewrite_story','Shift left, early defect removal (ch. 2.1, 3.1)','Only proposes; never edits your requirement; never invents numbers'],
  ['3 · Test analysis','Approved stories → test conditions with linked stories, priority and reason','retrieve_domain_rules, retrieve_defect_history (RAG), propose_conditions (one LLM call per batch of stories), merge_similar, prioritise, check_analysis (code)','Test analysis: test conditions from the test basis (ch. 1.4, 4.1); risk-based prioritisation (ch. 5.2)','Every acceptance criterion and business rule covered by a condition (code check); near-identical conditions of several stories are merged into one; priority high when a past defect hit the same behaviour; a person approves the conditions'],
  ['4 · Test design','Approved test conditions → test cases with technique and reason','analyse_story, retrieve_domain_rules, retrieve_similar_tests, design_plan (one LLM call chooses the techniques), gen_ep, gen_bva, gen_decision_table, gen_state_transition, gen_atdd, check_coverage','Black-box techniques (ch. 4.2), ATDD (ch. 4.5)','Max 6 generation calls per story; reason for each technique recorded; every case links to a condition (invalid links replaced by the closest condition); conditions without a case are closed with acceptance tests'],
@@ -435,10 +435,12 @@ fill('evalRows',[
  ['Impact analysis version 2','32/32','17/32']]);
 fill('checkRows',[
  ['PDF import','Criteria copied word for word from the bullet points; tables read once in place; headers, footers and unreadable bullet glyphs removed; ID kept from the heading','The model cannot merge, split or translate criteria'],
- ['New version','Sections whose text did not change are taken over without a model call; versions compared on the document text; "wording only" decided by code (same numbers and negations)','No invented changes; version 2 of the extended sample needs 11 instead of 32 extraction calls'],
+ ['PDF import','A role or benefit is kept only if the section has an "As a …" / "so that …" clause; a single story the model split is kept as one','No invented parts; splitting stays the author\'s decision'],
+ ['New version','Sections whose text did not change are taken over without a model call; versions compared on the document text; different numbers or a filled TBD = changed; "wording only" decided by code (same numbers and negations)','No invented changes; version 2 of the extended sample needs 11 instead of 32 extraction calls'],
  ['Review','Vague words (EN/DE), no criteria, TBD, "and/or", no role, no benefit, mixed languages','Fixed severity, independent of the model'],
  ['Review','Number conflicts with domain documents: same unit and topic, different number (5 vs. 3 failed logins)','Reported as "possible conflict, please check"'],
- ['Review','Duplicate search across stories in the requirements index (also English vs German)','Threshold calibrated from measured similarities'],
+ ['Review','Duplicate search: stories above similarity 0.72 are candidates (also English vs German); one model call per pair decides; only the later story gets the major finding','Similar topic (private vs business login) is not reported as a duplicate'],
+ ['Review','Model findings must quote the story; domain findings must be about the story\'s topic and state a conflict, not an absence','Findings the model cannot back up cannot fail Gate 1'],
  ['Judge','Vague or generic expected result; case fits another story better; near-identical to an earlier case','Score capped at 3 / 2; duplicates removed'],
  ['Report','Ready only if Gate 1 and Gate 2 passed; risks and lessons from the metrics; AI summary kept only if its numbers match','No invented facts']]);
 fill('codeRows',[

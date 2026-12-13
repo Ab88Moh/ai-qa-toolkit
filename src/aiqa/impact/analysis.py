@@ -102,6 +102,10 @@ def analyze(
             )
             if same:
                 kind, reason = "unchanged", ""
+            elif checks.numbers(old_src) != checks.numbers(new_src) or bool(
+                checks.PLACEHOLDER.search(old_src)
+            ) != bool(checks.PLACEHOLDER.search(new_src)):
+                kind, reason = "changed", "code check: numbers or open points (TBD) differ"
             elif checks.wording_only(old_src, new_src):
                 kind, reason = "editorial", "code check: same numbers and negations, wording differs slightly"
             else:

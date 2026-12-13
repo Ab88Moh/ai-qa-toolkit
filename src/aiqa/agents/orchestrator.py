@@ -135,6 +135,7 @@ class Orchestrator:
     # ------------------------------------------------------------------ automatic steps
     def _do_review(self, s: RunState) -> None:
         agent = ReviewAgent(self.llm, self.store, self._log(s), self.mode, self.s.rag.duplicate_threshold)
+        agent.order = {r.id: k for k, r in enumerate(s.requirements)}
         for r in s.active_reqs():
             if r.id not in s.reviews:
                 s.reviews[r.id] = rv = agent.review(r)
