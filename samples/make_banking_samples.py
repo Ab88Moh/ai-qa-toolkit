@@ -164,7 +164,7 @@ STORIES = [
             "Given 5 failed login attempts within 10 minutes, then the business account is locked for 15 minutes"
         ],
         defects=[
-            D("contradicts_domain", "llm", "the security policy says 3 failed attempts, the story says 5")
+            D("contradicts_domain", "rules", "the security policy says 3 failed attempts, the story says 5")
         ],
         gate1="either",
         techniques=["boundary_value_analysis", "atdd"],
@@ -249,7 +249,7 @@ STORIES = [
         "en",
         "As a joint account holder, I want transfers above a limit to be confirmed, so that no holder acts alone.",
         ["Transfers above 1000 EUR must be confirmed by one holder and/or both holders"],
-        defects=[D("and_or", "mock", "'and/or' leaves the rule open")],
+        defects=[D("and_or", "rules", "'and/or' leaves the rule open")],
         gate1="either",
         techniques=["decision_table"],
         boundaries=[1000],
@@ -282,6 +282,13 @@ STORIES = [
             "Der Betrag muss mindestens 0,01 EUR betragen; Beträge mit mehr als 2 Nachkommastellen werden abgelehnt",
         ],
         prio="Hoch",
+        defects=[
+            D(
+                "contradicts_domain",
+                "rules",
+                "payment policy: minimum 1 EUR, story: 0,01 EUR (found by the first evaluation, not planted on purpose)",
+            )
+        ],
         techniques=["equivalence_partitioning", "boundary_value_analysis", "atdd"],
         boundaries=[0, 0.01, 5000, 5000.01],
         pitfalls=["decimal_boundaries", "comma_decimal_separator"],
@@ -419,7 +426,7 @@ STORIES = [
         ["A replacement order is created for every cancelled card"],
         defects=[
             D("implementation_detail", "llm", "prescribes a database trigger instead of a need"),
-            D("missing_role", "mock", "no 'As a …'"),
+            D("missing_role", "rules", "no 'As a …'"),
         ],
         gate1="either",
     ),
@@ -449,7 +456,7 @@ STORIES = [
             "Statements of at most 12 months can be exported in one file",
             "If more than 12 months are selected, then an error message is shown",
         ],
-        defects=[D("missing_role", "mock", "no 'As a …'")],
+        defects=[D("missing_role", "rules", "no 'As a …'")],
         gate1="pass",
         techniques=["boundary_value_analysis", "atdd"],
         boundaries=[12, 13],
@@ -463,7 +470,7 @@ STORIES = [
         "en",
         "The system shall sort card payments into spending categories.",
         ["Every card payment gets exactly one category", "The category 'Other' is used if no rule matches"],
-        defects=[D("missing_role", "mock", "no 'As a …'"), D("missing_benefit", "mock", "no 'so that …'")],
+        defects=[D("missing_role", "rules", "no 'As a …'"), D("missing_benefit", "rules", "no 'so that …'")],
         gate1="pass",
         techniques=["equivalence_partitioning", "atdd"],
     ),
@@ -764,6 +771,14 @@ def catalog() -> dict:
         "stories_v1": len(STORIES),
         "stories_v2": len(v2_stories()),
         "non_requirement_sections": ["1 Introduction", "8 Abbreviations"],
+        "known_false_alarms": [
+            {
+                "story": "S30",
+                "check": "number conflict rule",
+                "note": "postal code with 5 digits vs one-time code with 6 digits in the security policy: "
+                "both mention a 'code'. Reported as 'possible conflict, please check'.",
+            }
+        ],
         "stories": entries,
         "v2_added": [{k: s[k] for k in keep} for s in V2_ADDED],
     }

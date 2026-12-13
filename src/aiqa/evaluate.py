@@ -104,6 +104,8 @@ def evaluate(
     say = progress or (lambda m: None)
     cat = yaml.safe_load(Path(catalog_path).read_text(encoding="utf-8"))
     stories = cat["stories"]
+    idx = ws.ingest()  # the review compares stories with the domain documents: make sure they are indexed
+    say(f"knowledge base: {idx['stats']}")
     say(f"import {Path(pdf).name}")
     s = ws.import_file(pdf, progress=say)
     ws.confirm(s, "evaluation")
@@ -206,6 +208,31 @@ def evaluate(
         "rows": rows,
     }
 
+    # ------------------------------------------------------------------ duplicate threshold calibration
+    keys = [c["key"] for c in stories if c["key"] in found]
+    vecs = dict(zip(keys, ws.store.embedder.embed([found[k].text() for k in keys]), strict=True))
+    sim = lambda a, b: sum(x * y for x, y in zip(vecs[a], vecs[b], strict=True))  # noqa: E731
+    dup_pairs = {
+        tuple(sorted((c["key"], p)))
+        for c in stories
+        for d in c["defects"]
+        if d["type"] == "duplicate"
+        for p in re.findall(r"S\d+", d.get("note", ""))
+        if c["key"] in vecs and p in vecs
+    }
+    pairs = [(sim(a, b), a, b) for i, a in enumerate(keys) for b in keys[i + 1 :]]
+    others = sorted((p for p in pairs if (p[1], p[2]) not in dup_pairs), reverse=True)
+    res["duplicates"] = {
+        "threshold": ws.settings.rag.duplicate_threshold,
+        "embedder": ws.store.embedder.name,
+        "duplicate_pairs": [
+            {"pair": f"{a} {b}", "similarity": round(sim(a, b), 3)} for a, b in sorted(dup_pairs)
+        ],
+        "most_similar_other_pairs": [
+            {"pair": f"{a} {b}", "similarity": round(v, 3)} for v, a, b in others[:3]
+        ],
+    }
+
     # ------------------------------------------------------------------ test design
     if stage == "full":
         live = [c for c in s.cases if c.status in ("kept", "edited", "proposed")]
@@ -298,6 +325,15 @@ def render(res: dict[str, Any]) -> str:
         lines.append(
             f"  {r['story']:5} {r['title'][:26]:26} {r['defect'][:26]:26} {r['expected_layer']:6} {mark}"
         )
+    if "duplicates" in res:
+        dd = res["duplicates"]
+        lines += [
+            "",
+            f"Duplicate search ({dd['embedder']}, threshold {dd['threshold']}): similarity of the known duplicates",
+        ]
+        lines += [f"  {x['pair']}: {x['similarity']}" for x in dd["duplicate_pairs"]]
+        lines += ["  most similar pairs that are NOT duplicates:"]
+        lines += [f"  {x['pair']}: {x['similarity']}" for x in dd["most_similar_other_pairs"]]
     if "design" in res:
         lines += ["", f"Test design: boundary values found {res['design']['boundary_coverage']}"]
         lines += [

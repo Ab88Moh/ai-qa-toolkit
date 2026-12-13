@@ -149,9 +149,30 @@ aiqa evaluate --stage full --v2 samples/banking_requirements_v2.pdf
 ```
 
 The output lists every planted defect as found or MISSED, the **defect detection percentage** per layer
-(rules, mock, llm, rag), the Gate 1 decisions, boundary-value coverage and the impact analysis. Results of the
-rule-based mock with the offline embedder: extraction 32/32, rules 7/7, mock 5/5, Gate 1 22/24, boundaries 31/33,
-impact 32/32; the llm and rag layers need a real model. To measure a real model, run **Actions → Evaluate**.
+(rules, mock, llm, rag), the Gate 1 decisions, boundary-value coverage and the impact analysis. The output also shows the
+similarity of the known duplicate pairs next to the most similar non-duplicate pairs, so the duplicate threshold
+(`rag.duplicate_threshold`) can be set from measured values. To measure a real model, run **Actions → Evaluate**.
+
+| Measure | mock (offline) | qwen2.5:3b, first run | after the fixes below |
+|---|---|---|---|
+| stories extracted | 32/32 | 32/32 | – |
+| criteria copied correctly | 32/32 | 25/32 | criteria are now copied word for word |
+| rule-layer defects | 14/14 | – | (answer key extended) |
+| Gate 1 as expected | 22/24 | 23/24 | – |
+| impact analysis v2 | 32/32 | 17/32 | unchanged sections are now taken over |
+
+The first real-model evaluation led to these changes, each covered by a test in
+`tests/integration/test_evaluation_regressions.py`:
+
+* **criteria word for word**: when the document lists criteria as bullets, code copies them; the model only extracts
+  role, goal and benefit (it had merged, split and even translated criteria);
+* **versions compared on the document's text**: sections whose text did not change are taken over from version 1
+  without a model call (version 2 needs 11 instead of 32 extraction calls), and a code check decides "wording only"
+  before the model is asked;
+* **structural rules**: missing role, missing benefit and "and/or" no longer depend on the model;
+* **number conflicts with domain documents** (5 vs. 3 failed logins in the security policy) are found by a rule that
+  compares numbers with the same unit and topic;
+* the review prompt now asks explicitly for compound stories, implementation details and missing units.
 
 ## Tool benchmarks
 
@@ -216,6 +237,8 @@ Codespaces: `.devcontainer/` gives Python 3.12, Docker and the full stack (`dock
 * The toolkit **designs** tests; it does not execute them. The report says "ready for test execution", not "ready for release".
 * The sample requirements contain only 6 stories, so recall@5 is easy to reach; MRR is the more telling number.
 * CI/CD and UI-automation benchmark candidates are defined but experimental.
+* The **number conflict rule** reports one known false alarm in the sample: a postal code with 5 digits vs. the
+  6-digit one-time code (both mention a "code"). It is labelled "possible conflict, please check".
 * **Qdrant local mode** allows one process at a time: close the GUI before running `aiqa index` or `aiqa run` on the same data folder (or use server mode).
 
 ## Project layout

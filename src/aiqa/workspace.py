@@ -8,6 +8,7 @@ from typing import Any
 
 from . import decisions
 from .adapters import read_excel, read_pdf
+from .adapters.pdf import section_key
 from .agents.orchestrator import Orchestrator
 from .config import Settings, load_settings
 from .impact import analyze
@@ -78,7 +79,11 @@ class Workspace:
         path = Path(path)
         version = previous.version + 1 if previous else 1
         if path.suffix.lower() == ".pdf":
-            reqs = read_pdf(path, self.llm, version=version, progress=progress)
+            reuse: dict[str, list] = {}
+            for r in previous.requirements if previous else []:
+                if r.source.section_text and r.status != "excluded":
+                    reuse.setdefault(section_key(r.source.section, r.source.section_text), []).append(r)
+            reqs = read_pdf(path, self.llm, version=version, progress=progress, reuse=reuse)
         elif path.suffix.lower() in (".xlsx", ".xls"):
             reqs, mapping = read_excel(path, self.llm, version=version, mapping=mapping)
         else:

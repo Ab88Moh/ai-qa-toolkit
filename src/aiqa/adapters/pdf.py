@@ -14,6 +14,7 @@ import pdfplumber
 from ..lang import detect
 from ..llm import LLM
 from ..schemas import Requirement, Source
+from ..textparse import parse_items, story_starts
 
 HEADING = re.compile(
     r"^\s*(?:(?P<num>\d+(?:\.\d+){0,3})\.?\s+\S.{0,80}"
@@ -137,19 +138,61 @@ REQ_HINT = re.compile(
 )
 
 
+NUMBERING = re.compile(r"^\s*((\d+(\.\d+)*\.?|[A-Z]{2,6}-\d+:?)\s*)+")
+
+
+def section_key(heading: str, text: str) -> str:
+    """Identity of a section's content: heading without its number (a section may move) plus its text."""
+    return re.sub(r"\s+", " ", f"{NUMBERING.sub('', heading)}\n{text}".lower()).strip()
+
+
+def _verbatim(section_text: str, stories: list[dict]) -> bool:
+    """Replace the model's criteria with the document's own bullet points, word for word.
+    Works when the code finds as many story starts as the model returned stories (or the section has one story)."""
+    text = section_text + "\n"
+    starts = story_starts(text)
+    if len(starts) == len(stories) and starts:
+        bounds = [m.start() for m in starts] + [len(text)]
+        segments = [text[bounds[k] : bounds[k + 1]] for k in range(len(starts))]
+    elif len(stories) == 1:
+        segments = [text]
+    else:
+        return False
+    changed = False
+    for st, seg in zip(stories, segments, strict=True):
+        crit, rules = parse_items(seg)
+        if crit or rules:
+            st["acceptance_criteria"], st["business_rules"] = crit, rules
+            changed = True
+    return changed
+
+
 def read_pdf(
     path: str | Path,
     llm: LLM,
     version: int = 1,
     label: str | None = None,
     progress: Callable[[str], None] | None = None,
+    reuse: dict[str, list[Requirement]] | None = None,
 ) -> list[Requirement]:
+    """reuse: {section_key: stories of the previous version}. Sections whose text did not change are not sent to
+    the model again; their stories are taken over unchanged, so version comparisons see no invented changes."""
     name = label or Path(path).name
     reqs: list[Requirement] = []
     seq = 0
     say = progress or (lambda msg: None)
     for sec in split_sections(read_pages(path)):
         lang = detect(sec.heading + " " + sec.text)
+        key = section_key(sec.heading, sec.text)
+        if reuse and key in reuse:
+            for old in reuse[key]:
+                r = old.model_copy(deep=True)
+                r.generated_id = False  # keeps its ID, so the version comparison matches it directly
+                r.source = r.source.model_copy(update={"file": name, "version": version, "pages": sec.pages})
+                r.adapter_notes = [*old.adapter_notes, f"v{version}: section text unchanged, taken over"]
+                reqs.append(r)
+            say(f"section '{sec.heading}': text unchanged, {len(reuse[key])} stories taken over")
+            continue
         if not REQ_HINT.search(sec.text):  # no requirement wording at all: skip the LLM call
             say(f"skip section '{sec.heading or '(start)'}': no requirement wording")
             continue
@@ -157,20 +200,19 @@ def read_pdf(
             "extract.stories",
             {"heading": sec.heading, "section_text": sec.text, "pages": sec.pages, "lang": lang},
         )
-        say(
-            f"section '{sec.heading or '(start)'}' (pages {sec.pages}): {len(out.get('stories', []))} stories"
-        )
-        for st in out.get("stories", []):
+        stories = [st for st in out.get("stories", []) if isinstance(st, dict)]
+        verbatim = _verbatim(sec.text, stories)
+        say(f"section '{sec.heading or '(start)'}' (pages {sec.pages}): {len(stories)} stories")
+        for st in stories:
             seq += 1
             m = EXPLICIT_ID.search(sec.heading)
             rid = m.group(1) if m else f"REQ-{seq:03d}"
-            heading = re.sub(r"^\s*((\d+(\.\d+)*\.?|[A-Z]{2,6}-\d+:?)\s*)+", "", sec.heading).strip()
-            title = re.sub(
-                r"^\s*((\d+(\.\d+)*\.?|[A-Z]{2,6}-\d+:?)\s*)+", "", st.get("title") or sec.heading
-            ).strip()
-            stories_here = len(out.get("stories", []))
-            if heading and (stories_here == 1 or GENERIC_TITLE.search(title) or len(title) < 4):
+            heading = NUMBERING.sub("", sec.heading).strip()
+            title = NUMBERING.sub("", st.get("title") or sec.heading).strip()
+            if heading and (len(stories) == 1 or GENERIC_TITLE.search(title) or len(title) < 4):
                 title = heading  # the document's own heading beats a title the model made up
+            elif len(title) > 60:
+                title = (st.get("goal") or title)[:60]
             req = Requirement(
                 id=rid,
                 title=title or st.get("goal", "")[:60],
@@ -182,10 +224,16 @@ def read_pdf(
                 priority=st.get("priority", ""),
                 lang=lang,
                 generated_id=m is None,
-                source=Source(file=name, version=version, pages=sec.pages, text=st.get("source_text", "")),
-                adapter_notes=[
-                    f"Extracted from section '{sec.heading or '(no heading)'}', pages {sec.pages}"
-                ],
+                source=Source(
+                    file=name,
+                    version=version,
+                    pages=sec.pages,
+                    text=st.get("source_text", ""),
+                    section=sec.heading,
+                    section_text=sec.text,
+                ),
+                adapter_notes=[f"Extracted from section '{sec.heading or '(no heading)'}', pages {sec.pages}"]
+                + (["Criteria copied word for word from the document"] if verbatim else []),
             )
             if not req.goal or not req.acceptance_criteria:
                 req.status = "incomplete"

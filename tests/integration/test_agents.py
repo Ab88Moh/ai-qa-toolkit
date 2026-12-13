@@ -18,6 +18,7 @@ def test_review_agent_scores_vague_story_low(llm, store, reqs_v1):
         "find_similar_stories",
         "checklist_review",
         "retrieve_context",
+        "check_numbers",
         "check_consistency",
     ]
 

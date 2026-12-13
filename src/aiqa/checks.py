@@ -92,55 +92,182 @@ def vague_terms(text: str) -> list[str]:
     return [w for w in ALL_VAGUE if re.search(rf"(?<![\w-]){re.escape(w)}(?![\w-])", low)]
 
 
+def _f(type_: str, severity: str, text: str, evidence: str = "") -> dict:
+    return {"type": type_, "severity": severity, "text": f"{text} (rule check)", "evidence": evidence}
+
+
 def requirement_findings(
-    title: str, goal: str, criteria: list[str], rules: list[str], benefit: str = ""
+    title: str,
+    goal: str,
+    criteria: list[str],
+    rules: list[str],
+    benefit: str = "",
+    role: str | None = None,
 ) -> list[dict]:
-    """Rule-based review findings: vague words are major (minor for etc/usw), placeholders critical,
-    a story and its criteria in different languages minor."""
+    """Rule-based review findings, independent of any model.
+    major: vague words · critical: no acceptance criteria, placeholders such as TBD
+    minor: 'and/or', no role (As a …), no benefit (so that …), story and criteria in different languages"""
     from .lang import detect
 
     text = " ".join([title, goal, benefit, *criteria, *rules])
     out = [
-        {
-            "type": "ambiguity",
-            "severity": "minor" if w in MINOR_VAGUE else "major",
-            "text": f"Vague term '{w}' cannot be tested objectively (rule check).",
-            "evidence": w,
-        }
+        _f(
+            "ambiguity",
+            "minor" if w in MINOR_VAGUE else "major",
+            f"Vague term '{w}' cannot be tested objectively",
+            w,
+        )
         for w in vague_terms(text)
     ]
     if not criteria:
-        out.append(
-            {
-                "type": "completeness",
-                "severity": "critical",
-                "text": "No acceptance criteria (rule check).",
-                "evidence": "",
-            }
-        )
+        out.append(_f("completeness", "critical", "No acceptance criteria"))
     m = PLACEHOLDER.search(text)
     if m:
-        out.append(
-            {
-                "type": "completeness",
-                "severity": "critical",
-                "text": "Open point or placeholder must be replaced (rule check).",
-                "evidence": m.group(0),
-            }
-        )
+        out.append(_f("completeness", "critical", "Open point or placeholder must be replaced", m.group(0)))
+    m = re.search(r"\band/or\b|\bund/oder\b", text, re.I)
+    if m:
+        out.append(_f("ambiguity", "minor", "'and/or' leaves the rule open", m.group(0)))
+    if role is not None and goal and not role.strip():
+        out.append(_f("completeness", "minor", "No role: who needs this? (As a …)"))
+    if goal and not benefit.strip():
+        out.append(_f("completeness", "minor", "No benefit: why is it needed? (so that …)"))
     if goal and criteria:
         story_lang, crit_lang = detect(f"{goal} {benefit}"), detect(" ".join(criteria))
         if story_lang != crit_lang:
             out.append(
-                {
-                    "type": "consistency",
-                    "severity": "minor",
-                    "text": f"Story ({story_lang}) and acceptance criteria ({crit_lang}) are in different "
-                    "languages (rule check).",
-                    "evidence": criteria[0][:80],
-                }
+                _f(
+                    "consistency",
+                    "minor",
+                    f"Story ({story_lang}) and acceptance criteria ({crit_lang}) are in different languages",
+                    criteria[0][:80],
+                )
             )
     return out
+
+
+UNITS = {
+    "eur": "eur",
+    "euro": "eur",
+    "€": "eur",
+    "minute": "minute",
+    "minutes": "minute",
+    "minuten": "minute",
+    "min": "minute",
+    "hour": "hour",
+    "hours": "hour",
+    "stunde": "hour",
+    "stunden": "hour",
+    "second": "second",
+    "seconds": "second",
+    "sekunden": "second",
+    "day": "day",
+    "days": "day",
+    "tag": "day",
+    "tage": "day",
+    "tagen": "day",
+    "month": "month",
+    "months": "month",
+    "monat": "month",
+    "monate": "month",
+    "monaten": "month",
+    "attempt": "attempt",
+    "attempts": "attempt",
+    "login": "attempt",
+    "logins": "attempt",
+    "versuch": "attempt",
+    "versuche": "attempt",
+    "versuchen": "attempt",
+    "fehlversuche": "attempt",
+    "character": "character",
+    "characters": "character",
+    "zeichen": "character",
+    "digit": "digit",
+    "digits": "digit",
+    "stellen": "digit",
+    "ziffern": "digit",
+    "password": "password",
+    "passwords": "password",
+}
+
+
+_QSTOP = _words(
+    "least most more than less fewer up to at after within before maximum minimum exactly about per every each "
+    "mindestens höchstens mehr weniger als bis nach innerhalb vor genau pro jede jeder jeden alle "
+    "has have had hat haben is are ist sind be being the a an of in on for with und oder and or without ohne"
+)
+
+
+def _content(words: list[str]) -> set[str]:
+    return {
+        w
+        for w in words
+        if len(w) >= 4 and w not in _STOP | _QSTOP | _GENERIC and w not in UNITS and not w[0].isdigit()
+    }
+
+
+def _related(a: set[str], b: set[str]) -> bool:
+    """Shared topic word. German compounds count ('betrag' and 'mindestbetrag'), English negations do not
+    ('inactivity' is the opposite of 'activity')."""
+    stem = lambda w: _STEM["en"].stemWord(_STEM["de"].stemWord(w))  # noqa: E731
+    sa, sb = {stem(w) for w in a}, {stem(w) for w in b}
+    if sa & sb:
+        return True
+    for x in sa:
+        for y in sb:
+            long, short = (x, y) if len(x) >= len(y) else (y, x)
+            prefix = long[: len(long) - len(short)]
+            if (
+                len(short) >= 5
+                and long.endswith(short)
+                and prefix not in ("in", "un", "non", "dis", "im", "ir", "il")
+            ):
+                return True
+    return False
+
+
+def quantities(text: str) -> list[tuple[str, float, set[str]]]:
+    """(unit, number, topic words around it). The unit is the first known unit word after a number, up to 6 words
+    ahead ('at least 8 and at most 64 characters' gives 8 and 64 characters). Section numbers such as
+    '## 1 Login protection' are ignored."""
+    text = re.sub(r"#+\s*\d+(\.\d+)*", " ", text.lower())
+    tokens = re.findall(r"\d+(?:[.,]\d+)?|[\w€äöüß]+", text)
+    out = []
+    for k, tok in enumerate(tokens):
+        if not re.fullmatch(r"\d+(?:[.,]\d+)?", tok):
+            continue
+        for d, w in enumerate(tokens[k + 1 : k + 7]):
+            if w in UNITS:
+                topic = _content(tokens[max(0, k - 5) : k] + tokens[k + 1 : k + 2 + d + 3])
+                out.append((UNITS[w], float(tok.replace(",", ".")), topic))
+                break
+    return out
+
+
+def number_conflicts(story: str, passages: list[dict], min_topic: float = 0.15) -> list[dict]:
+    """Possible contradictions with domain documents: the document states a different number for the same unit
+    AND the same topic (e.g. 5 failed logins in the story, 3 failed logins in the security policy), and never
+    the story's number. Reported as 'possible conflict' for a person to check."""
+    mine = quantities(story)
+    out = []
+    for p in passages:
+        if not mine or overlap(story, p["text"]) < min_topic:
+            continue
+        theirs = quantities(p["text"])
+        for unit, value, topic in mine:
+            related = [(v, t) for u, v, t in theirs if u == unit and _related(topic, t)]
+            if related and value not in {v for v, _ in related}:
+                other = ", ".join(f"{v:g}" for v in sorted({v for v, _ in related}))
+                out.append(
+                    _f(
+                        "consistency",
+                        "major",
+                        f"Possible conflict with {p.get('source', 'a domain document')}: story says "
+                        f"{value:g} {unit}, document says {other} {unit}",
+                        p["text"][:120],
+                    )
+                )
+                break
+    return out[:2]
 
 
 def vague_expected(expected: str) -> str | None:
@@ -205,3 +332,15 @@ def numbers(text: str) -> list[str]:
 def is_duplicate(a: str, b: str, threshold: float = 0.85) -> bool:
     """Near-identical text AND the same numbers: 'Boundary 7' and 'Partition 74' are different test cases."""
     return numbers(a) == numbers(b) and difflib.SequenceMatcher(None, norm(a), norm(b)).ratio() >= threshold
+
+
+_NEGATION = re.compile(r"\b(not|no|never|without|nicht|kein|keine|keinen|nie|ohne)\b", re.I)
+
+
+def wording_only(old: str, new: str, threshold: float = 0.9) -> bool:
+    """Editorial change: same numbers, same negations, and nearly the same text. Anything else goes to the model."""
+    return (
+        numbers(old) == numbers(new)
+        and len(_NEGATION.findall(old)) == len(_NEGATION.findall(new))
+        and difflib.SequenceMatcher(None, norm(old), norm(new)).ratio() >= threshold
+    )

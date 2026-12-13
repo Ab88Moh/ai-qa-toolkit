@@ -16,6 +16,18 @@ from collections.abc import Callable
 from typing import Any
 
 from ..checks import VAGUE
+from ..textparse import (  # noqa: F401
+    AC_HEAD,
+    BULLET,
+    GWT,
+    PRIO,
+    RULE_HEAD,
+    SHALL,
+    STORY_DE,
+    STORY_EN,
+    parse_items,
+    story_starts,
+)
 from .base import LLM
 
 Handler = Callable[[dict[str, Any]], dict[str, Any]]
@@ -50,29 +62,6 @@ STATE_WORDS = [
 ]
 SEV_PENALTY = {"critical": 35, "major": 15, "minor": 5}
 
-STORY_EN = re.compile(
-    r"As an? (?P<role>[^,.\n]+?),? I (?:want|need|would like) (?:to )?(?P<goal>[^.\n]+?)"
-    r"(?:,? so that (?P<benefit>[^.\n]+))?[.\n]",
-    re.I,
-)
-STORY_DE = re.compile(
-    r"Als (?P<role>[^,.\n]+?),? (?:möchte|will|muss) ich (?P<goal>[^.\n]+?)"
-    r"(?:,? (?:damit|um) (?P<benefit>[^.\n]+))?[.\n]",
-    re.I,
-)
-SHALL = re.compile(
-    r"(?:The|Das|Die|Der)\s+(?:system|application|portal|app|website|service|anwendung|portal|system|app)\s+"
-    r"(?:shall|must|should|muss|soll)\s+(?P<goal>[^.\n]+)[.\n]",
-    re.I,
-)
-BULLET = re.compile(r"^\s*(?:[-•*–]|\d+[.)]|[a-z][.)])\s+(?P<t>.+)$")
-AC_HEAD = re.compile(r"^\s*(acceptance criteria|akzeptanzkriterien|criteria|kriterien)\s*:?\s*$", re.I)
-RULE_HEAD = re.compile(r"^\s*(business rules?|rules?|geschäftsregeln?|regeln?)\s*:?\s*$", re.I)
-GWT = re.compile(r"^\s*(given|gegeben)", re.I)
-PRIO = re.compile(
-    r"(priority|priorität)\s*:?\s*(high|medium|low|hoch|mittel|niedrig|must|should|could)", re.I
-)
-
 
 def _lang(payload: dict[str, Any]) -> str:
     return payload.get("lang") or (payload.get("story") or {}).get("lang") or "en"
@@ -87,38 +76,17 @@ def _tok(text: str) -> set[str]:
 
 
 # --------------------------------------------------------------------------- extraction
-def _parse_items(text: str) -> tuple[list[str], list[str]]:
-    crit, rules, mode = [], [], None
-    for line in text.splitlines():
-        if AC_HEAD.match(line):
-            mode = "ac"
-            continue
-        if RULE_HEAD.match(line):
-            mode = "rule"
-            continue
-        b = BULLET.match(line)
-        if b or GWT.match(line):
-            item = (b.group("t") if b else line).strip()
-            if mode == "rule" or re.match(r"(rule|regel)\s*:", item, re.I):
-                rules.append(re.sub(r"^(rule|regel)\s*:\s*", "", item, flags=re.I))
-            else:
-                crit.append(item)
-    return crit, rules
-
-
 def extract_stories(p: dict[str, Any]) -> dict[str, Any]:
     """Every 'As a … I want …' (or 'Als … möchte ich …') starts a story; without one, each 'The system shall …'
     at the start of a line does. The text up to the next story start belongs to that story."""
     text: str = p.get("section_text", "") + "\n"
     heading = p.get("heading") or ""
-    starts = sorted([*STORY_EN.finditer(text), *STORY_DE.finditer(text)], key=lambda m: m.start())
-    if not starts:
-        starts = [m for m in SHALL.finditer(text) if m.start() == 0 or text[m.start() - 1] == "\n"]
+    starts = story_starts(text)
     stories: list[dict[str, Any]] = []
     for k, m in enumerate(starts):
         end = starts[k + 1].start() if k + 1 < len(starts) else len(text)
         segment = text[m.start() : end]
-        crit, rules = _parse_items(segment)
+        crit, rules = parse_items(segment)
         g = m.groupdict()
         role, goal, benefit = (
             (g.get("role") or "").strip(),
@@ -261,23 +229,9 @@ def review_story(p: dict[str, Any]) -> dict[str, Any]:
 
 
 def check_consistency(p: dict[str, Any]) -> dict[str, Any]:
-    """Compare numbers in the story with numbers in retrieved domain passages about the same terms."""
-    s, ctx = p["story"], p.get("context", [])
-    story_nums = set(_numbers(" ".join(s.get("acceptance_criteria", []) + s.get("business_rules", []))))
-    f = []
-    for c in ctx[:1]:  # only the most relevant passage, to avoid false alarms
-        overlap = _tok(c["text"]) & _tok(s.get("title", "") + " " + s.get("goal", ""))
-        doc_nums = set(_numbers(c["text"]))
-        if len(overlap) >= 3 and (story_nums - doc_nums) and (doc_nums - story_nums):
-            f.append(
-                {
-                    "type": "consistency",
-                    "severity": "major",
-                    "text": f"Numbers differ from {c.get('source', 'a domain document')}.",
-                    "evidence": c["text"][:160],
-                }
-            )
-    return {"findings": f[:2]}
+    """Conflicting numbers are found by the rule check (checks.number_conflicts); the rule-based mock adds nothing
+    here. A real model reports other contradictions with the domain documents."""
+    return {"findings": []}
 
 
 def rewrite_story(p: dict[str, Any]) -> dict[str, Any]:

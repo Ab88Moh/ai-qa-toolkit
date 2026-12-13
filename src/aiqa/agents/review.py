@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from .. import checks
@@ -25,7 +26,14 @@ STORY_FIELDS = {
 
 class ReviewAgent(ToolAgent):
     name = "review"
-    plan = ["rule_check", "find_similar_stories", "checklist_review", "retrieve_context", "check_consistency"]
+    plan = [
+        "rule_check",
+        "find_similar_stories",
+        "checklist_review",
+        "retrieve_context",
+        "check_numbers",
+        "check_consistency",
+    ]
     max_steps = 8
 
     def __init__(self, llm, store=None, log=None, mode: str = "efficient", dup_threshold: float = 0.9):
@@ -42,7 +50,7 @@ class ReviewAgent(ToolAgent):
         def rule_check() -> dict[str, Any]:
             return {
                 "findings": checks.requirement_findings(
-                    r.title, r.goal, r.acceptance_criteria, r.business_rules, r.benefit
+                    r.title, r.goal, r.acceptance_criteria, r.business_rules, r.benefit, r.role
                 )
             }
 
@@ -75,6 +83,9 @@ class ReviewAgent(ToolAgent):
             hits = self.store.search("domain_docs", f"{r.title} {r.goal}", k=3)
             return [{"id": h["id"], "source": h["source"], "text": h["text"]} for h in hits]
 
+        def check_numbers() -> dict[str, Any]:
+            return {"findings": checks.number_conflicts(r.text(), self.last("retrieve_context", []) or [])}
+
         def check_consistency() -> dict[str, Any]:
             ctx = self.last("retrieve_context", [])
             if not ctx:
@@ -86,6 +97,7 @@ class ReviewAgent(ToolAgent):
             "find_similar_stories": find_similar_stories,
             "checklist_review": checklist_review,
             "retrieve_context": retrieve_context,
+            "check_numbers": check_numbers,
             "check_consistency": check_consistency,
         }
 
@@ -94,25 +106,32 @@ class ReviewAgent(ToolAgent):
         self.loop({"story_id": req.id, "task": "checklist-based review"})
         if self.last("rule_check") is None:  # guardrail: the rule check runs even if a model skipped it
             self.call(self.tools(), "rule_check", why="Rule check always runs.")
-        rules = self.last("rule_check")["findings"]
+        rules = self.last("rule_check")["findings"] + (self.last("check_numbers") or {}).get("findings", [])
         terms = [f["evidence"].lower() for f in rules if f["type"] == "ambiguity"]
+        rule_text = " ".join(f["text"].lower() for f in rules)
         llm = (
             (self.last("checklist_review") or {}).get("findings", [])
             + (self.last("check_consistency") or {}).get("findings", [])
             + (self.last("find_similar_stories") or {}).get("findings", [])
         )
 
-        no_criteria = any(f["text"].startswith("No acceptance criteria") for f in rules)
-
         def same_as_rule(f: dict[str, Any]) -> bool:  # the model reported what a rule already found
             text = f"{f.get('evidence', '')} {f.get('text', '')}".lower()
-            if f.get("type") == "ambiguity" and any(t in text for t in terms):
+            if f.get("type") == "ambiguity" and any(t and t in text for t in terms):
                 return True
-            return (
-                no_criteria
-                and f.get("type") == "completeness"
-                and ("criteria" in text or "kriterien" in text)
-            )
+            if f.get("type") == "consistency" and "possible conflict with" in rule_text:
+                sources = re.findall(r"possible conflict with (\S+?):", rule_text)
+                if any(src in text for src in sources) or re.search(r"\d", text):
+                    return True  # the same number conflict, already reported by the rule
+            if f.get("type") == "completeness":
+                for topic, words in (
+                    ("no acceptance criteria", ("criteria", "kriterien")),
+                    ("no role", ("role", "as a", "rolle")),
+                    ("no benefit", ("benefit", "so that", "nutzen", "damit")),
+                ):
+                    if topic in rule_text and any(w in text for w in words):
+                        return True
+            return False
 
         raw = rules + [f for f in llm if isinstance(f, dict) and not same_as_rule(f)]
         findings: list[Finding] = []

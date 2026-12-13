@@ -49,12 +49,16 @@ def test_every_story_extracted_despite_pdf_pitfalls(review_result):
     assert e["header_footer_in_criteria"] == [] and e["explicit_ids_kept"]
 
 
-def test_rule_and_mock_layer_defects_are_all_found(review_result):
-    layers = review_result["defects"]["by_expected_layer"]
-    assert layers["rules"] == "7/7" and layers["mock"] == "5/5"
+def test_all_rule_layer_defects_are_found(review_result):
+    assert review_result["defects"]["by_expected_layer"]["rules"] == "14/14"
     rows = review_result["defects"]["rows"]
-    rule_rows = [r for r in rows if r["expected_layer"] == "rules"]
-    assert all(r["found"] and r["found_by"] == "rules" for r in rule_rows)
+    assert all(r["found"] and r["found_by"] == "rules" for r in rows if r["expected_layer"] == "rules")
+
+
+def test_duplicate_calibration_is_reported(review_result):
+    d = review_result["duplicates"]
+    assert {x["pair"] for x in d["duplicate_pairs"]} == {"S08 S31", "S19 S20"}
+    assert len(d["most_similar_other_pairs"]) == 3
 
 
 def test_gate1_for_stories_with_rule_layer_defects(review_result):

@@ -20,6 +20,8 @@ class Source(BaseModel):
     sheet: str | None = None
     row: int | None = None
     text: str = ""  # the original sentences the story was extracted from
+    section: str = ""  # heading of the document section
+    section_text: str = ""  # the whole section, word for word (used to compare document versions)
 
 
 class Requirement(BaseModel):

@@ -5,6 +5,11 @@ stories_v2: 33
 non_requirement_sections:
 - 1 Introduction
 - 8 Abbreviations
+known_false_alarms:
+- story: S30
+  check: number conflict rule
+  note: 'postal code with 5 digits vs one-time code with 6 digits in the security policy: both mention a ''code''. Reported
+    as ''possible conflict, please check''.'
 stories:
 - key: S01
   section: '2.1'
@@ -113,7 +118,7 @@ stories:
   - Given 5 failed login attempts within 10 minutes, then the business account is locked for 15 minutes
   defects:
   - type: contradicts_domain
-    layer: llm
+    layer: rules
     note: the security policy says 3 failed attempts, the story says 5
   gate1: either
   techniques:
@@ -221,7 +226,7 @@ stories:
   - Transfers above 1000 EUR must be confirmed by one holder and/or both holders
   defects:
   - type: and_or
-    layer: mock
+    layer: rules
     note: '''and/or'' leaves the rule open'
   gate1: either
   techniques:
@@ -261,7 +266,10 @@ stories:
     ausgeführt
   - Wenn der Betrag das Tageslimit überschreitet, dann wird die Überweisung mit einer Fehlermeldung abgelehnt
   - Der Betrag muss mindestens 0,01 EUR betragen; Beträge mit mehr als 2 Nachkommastellen werden abgelehnt
-  defects: []
+  defects:
+  - type: contradicts_domain
+    layer: rules
+    note: 'payment policy: minimum 1 EUR, story: 0,01 EUR (found by the first evaluation, not planted on purpose)'
   gate1: pass
   techniques:
   - equivalence_partitioning
@@ -457,7 +465,7 @@ stories:
     layer: llm
     note: prescribes a database trigger instead of a need
   - type: missing_role
-    layer: mock
+    layer: rules
     note: no 'As a …'
   gate1: either
   techniques: []
@@ -496,7 +504,7 @@ stories:
   - If more than 12 months are selected, then an error message is shown
   defects:
   - type: missing_role
-    layer: mock
+    layer: rules
     note: no 'As a …'
   gate1: pass
   techniques:
@@ -518,10 +526,10 @@ stories:
   - The category 'Other' is used if no rule matches
   defects:
   - type: missing_role
-    layer: mock
+    layer: rules
     note: no 'As a …'
   - type: missing_benefit
-    layer: mock
+    layer: rules
     note: no 'so that …'
   gate1: pass
   techniques:

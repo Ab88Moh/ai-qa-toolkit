@@ -12,6 +12,7 @@ import re
 from collections.abc import Callable
 from typing import Any
 
+from .. import checks
 from ..llm import LLM
 from ..rag.chunk import chunk_requirement
 from ..schemas import Requirement
@@ -87,10 +88,16 @@ def analyze(
         if i in matches:
             r.id = matches[i]
             o = old_by_id[r.id]
-            if _norm(o.text()) == _norm(r.text()):
+            old_src = (
+                o.source.section_text or o.text()
+            )  # compare the document's words, not a model's paraphrase
+            new_src = r.source.section_text or r.text()
+            if _norm(o.text()) == _norm(r.text()) or _norm(old_src) == _norm(new_src):
                 kind, reason = "unchanged", ""
+            elif checks.wording_only(old_src, new_src):
+                kind, reason = "editorial", "code check: same numbers and negations, wording differs slightly"
             else:
-                c = llm.complete_json("impact.classify", {"old": o.text(), "new": r.text()}, temperature=0.0)
+                c = llm.complete_json("impact.classify", {"old": old_src, "new": new_src}, temperature=0.0)
                 kind, reason = (
                     (c.get("kind") if c.get("kind") in ("editorial", "changed") else "changed"),
                     c.get("reason", ""),
