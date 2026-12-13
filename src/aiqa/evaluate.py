@@ -195,6 +195,12 @@ def evaluate(
                         "expected_layer": "-",
                         "found": False,
                         "found_by": f"actual {actual}",
+                        "why": [
+                            f"{f.severity} {f.type}: {f.text[:110]}"
+                            + (f" «{f.evidence[:40]}»" if f.evidence else "")
+                            for f in findings
+                        ]
+                        + [f"score {s.reviews[r.id].score}"],
                     }
                 )
     total = sum(b[1] for b in by_layer.values())
@@ -339,6 +345,7 @@ def render(res: dict[str, Any]) -> str:
         lines.append(
             f"  {r['story']:5} {r['title'][:26]:26} {r['defect'][:26]:26} {r['expected_layer']:6} {mark}"
         )
+        lines += [f"        {w}" for w in r.get("why", [])]
     if "duplicates" in res:
         dd = res["duplicates"]
         lines += [

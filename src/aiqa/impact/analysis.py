@@ -95,7 +95,12 @@ def analyze(
                 o.source.section_text or o.text()
             )  # compare the document's words, not a model's paraphrase
             new_src = r.source.section_text or r.text()
-            if _norm(o.text()) == _norm(r.text()) or _norm(old_src) == _norm(new_src):
+            same = (
+                _norm(old_src) == _norm(new_src)  # the document's words decide when both versions have them
+                if o.source.section_text and r.source.section_text
+                else _norm(o.text()) == _norm(r.text())
+            )
+            if same:
                 kind, reason = "unchanged", ""
             elif checks.wording_only(old_src, new_src):
                 kind, reason = "editorial", "code check: same numbers and negations, wording differs slightly"

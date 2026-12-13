@@ -125,6 +125,10 @@ and the AI summary invented facts. Rule-based checks now always run next to the 
 | Report | readiness requires Gate 1 and Gate 2 to pass and every condition to be covered | no "ready" while a gate failed |
 | Report | risks and lessons are derived from the metrics; the AI summary is kept only if all its numbers match the metrics | no invented facts |
 | PDF import | generic titles ("The system shall…") fall back to the section heading | correct story names |
+| PDF import | a role or benefit the model extracted is removed if the section has no "As a …" / "so that …" clause | no invented benefit hides a missing-benefit defect |
+| Review | a model finding whose quoted evidence is not in the story is lowered to *minor* | findings the model cannot quote cannot fail Gate 1 |
+| Review | duplicates: stories above a similarity of 0.72 are candidates; one model call per pair decides | similar topic (private vs business login) is not a duplicate |
+| Impact analysis | when both versions have the document text, the document text decides "unchanged" | an editorial change is not hidden by identical extraction |
 
 Each of these is covered by a regression test in `tests/integration/test_real_model_regressions.py`.
 
@@ -163,13 +167,14 @@ condition, conditions covered by a case) and the impact analysis. The output als
 similarity of the known duplicate pairs next to the most similar non-duplicate pairs, so the duplicate threshold
 (`rag.duplicate_threshold`) can be set from measured values. To measure a real model, run **Actions → Evaluate**.
 
-| Measure | mock (offline) | qwen2.5:3b, first run | after the fixes below |
+| Measure | mock (offline) | qwen2.5:3b, run 1 | qwen2.5:3b, run 2 |
 |---|---|---|---|
-| stories extracted | 32/32 | 32/32 | – |
-| criteria copied correctly | 32/32 | 25/32 | criteria are now copied word for word |
-| rule-layer defects | 14/14 | – | (answer key extended) |
-| Gate 1 as expected | 22/24 | 23/24 | – |
-| impact analysis v2 | 32/32 | 17/32 | unchanged sections are now taken over |
+| stories extracted | 32/32 | 32/32 | 32/32 |
+| criteria copied correctly | 32/32 | 25/32 | **32/32** |
+| defect detection percentage | 76.2% | 60% | **76.2%** (rules 13/14, llm 3/5, rag 0/2) |
+| Gate 1 as expected | 22/24 | 23/24 | 16/24: 8 clean stories failed (see below) |
+| impact analysis v2 | 32/32 | 17/32 | **31/32** |
+| LLM calls (review stage + v2) | 98 | 96 | 96 |
 | criteria covered by a test condition (full stage) | 54/54 | – | new in v0.3 |
 | test conditions covered by a test case (full stage) | 55/55 | – | new in v0.3 |
 
@@ -185,6 +190,13 @@ The first real-model evaluation led to these changes, each covered by a test in
 * **number conflicts with domain documents** (5 vs. 3 failed logins in the security policy) are found by a rule that
   compares numbers with the same unit and topic;
 * the review prompt now asks explicitly for compound stories, implementation details and missing units.
+
+The second run (`tests/integration/test_second_evaluation.py`) confirmed those fixes and showed new weaknesses:
+8 clean stories failed Gate 1, an invented benefit hid a missing-benefit defect, the known duplicates (similarity
+0.75 and 0.80) scored lower than an unrelated pair (private vs. business login, 0.81), and one editorial change was
+called "unchanged". Fixes: model findings must quote the story (grounding), an extracted role or benefit must exist in
+the document, duplicates are candidates from 0.72 that one model call confirms, and the document text decides
+"unchanged". The evaluation now prints the findings behind every wrong Gate 1 decision.
 
 ## Tool benchmarks
 

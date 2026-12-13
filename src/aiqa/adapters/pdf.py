@@ -131,6 +131,10 @@ def split_sections(pages: list[str]) -> list[Section]:
 
 
 GENERIC_TITLE = re.compile(r"shall/must|\b(the system|das system|user story|requirement)\b", re.I)
+BENEFIT_CLAUSE = re.compile(
+    r"\b(so that|in order to|so dass|sodass|damit|um\s+\w+(\s+\w+){0,4}\s+zu)\b", re.I
+)
+ROLE_CLAUSE = re.compile(r"\b(as an?|als\s+(ein|eine|einer)?\s*\w+)\b", re.I)
 REQ_HINT = re.compile(
     r"\b(as an?|i want|shall|must|should|needs? to|can|acceptance|als|möchte|muss|soll|sollte|kann|akzeptanz|"
     r"requirement|anforderung)\b",
@@ -235,6 +239,13 @@ def read_pdf(
                 adapter_notes=[f"Extracted from section '{sec.heading or '(no heading)'}', pages {sec.pages}"]
                 + (["Criteria copied word for word from the document"] if verbatim else []),
             )
+            # the model must not invent a role or a benefit: keep them only if the document has such a clause
+            if req.benefit and not BENEFIT_CLAUSE.search(sec.text):
+                req.adapter_notes.append(f"Benefit '{req.benefit[:60]}' is not in the document: removed")
+                req.benefit = ""
+            if req.role and not ROLE_CLAUSE.search(sec.text):
+                req.adapter_notes.append(f"Role '{req.role[:40]}' is not in the document: removed")
+                req.role = ""
             if not req.goal or not req.acceptance_criteria:
                 req.status = "incomplete"
                 req.adapter_notes.append("Missing goal or acceptance criteria")

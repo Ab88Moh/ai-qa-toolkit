@@ -781,7 +781,21 @@ def analysis_conditions(p: dict[str, Any]) -> dict[str, Any]:
     return {"conditions": out}
 
 
+def review_duplicate(p: dict[str, Any]) -> dict[str, Any]:
+    """Same requirement if most specific words of each story occur in the other (EN and DE stems)."""
+    from .. import checks
+
+    a, b = p.get("story", ""), p.get("other", "")
+    share = min(checks.overlap(a, b), checks.overlap(b, a))
+    return {
+        "duplicate": share >= 0.5,
+        "reason": f"{share:.0%} of the specific words are shared"
+        + ("" if share >= 0.5 else ": related, not the same"),
+    }
+
+
 HANDLERS: dict[str, Handler] = {
+    "review.duplicate": review_duplicate,
     "analysis.conditions": analysis_conditions,
     "design.plan": design_plan,
     "judge.batch": judge_batch,

@@ -16,6 +16,8 @@ Input JSON: {"story": {...}}
 Return JSON: {"findings": [{"type": "ambiguity"|"completeness"|"testability"|"consistency",
   "severity": "minor"|"major"|"critical", "text": str, "evidence": str}]}
 
-- evidence: the exact words from the story that caused the finding.
+- evidence: the exact words from the story that caused the finding. A finding without words from the story to quote
+  (except a missing part, e.g. no benefit) is not a finding: leave it out.
+- Many well-written stories have no finding at all. Do not report a checklist item just because it exists.
 - Do not give a score; the score is computed from your findings by code.
 - Write findings in the story's language. Return {"findings": []} only if every checklist item is fine.

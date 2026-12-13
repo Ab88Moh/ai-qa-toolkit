@@ -36,10 +36,11 @@ class ReviewAgent(ToolAgent):
     ]
     max_steps = 8
 
-    def __init__(self, llm, store=None, log=None, mode: str = "efficient", dup_threshold: float = 0.9):
+    def __init__(self, llm, store=None, log=None, mode: str = "efficient", dup_threshold: float = 0.72):
         super().__init__(llm, log, mode)
         self.store = store
         self.dup_threshold = dup_threshold
+        self._pairs: dict[tuple[str, str], dict[str, Any]] = {}  # duplicate decisions, asked once per pair
         self.req: Requirement | None = None
 
     def tools(self):
@@ -59,20 +60,33 @@ class ReviewAgent(ToolAgent):
             if self.store is None:
                 return {"findings": []}
             hits = self.store.search("requirements", r.text(), k=4, filters={"current": True}, mode="dense")
-            out = []
+            out, checked = [], []
             for h in hits:
                 if h.get("story_id") in (r.id, None) or h["score"] < self.dup_threshold:
+                    continue
+                pair = tuple(sorted((r.id, str(h["story_id"]))))
+                if (
+                    pair not in self._pairs
+                ):  # similar topic is not yet the same requirement: the model decides
+                    self._pairs[pair] = self.llm.complete_json(
+                        "review.duplicate",
+                        {"story": r.text(), "other": h["text"]},
+                        temperature=0.0,
+                    )
+                d = self._pairs[pair]
+                checked.append({"story": h["story_id"], "similarity": round(h["score"], 3), **d})
+                if not d.get("duplicate"):
                     continue
                 out.append(
                     {
                         "type": "consistency",
                         "severity": "major",
                         "text": f"Possible duplicate of {h['story_id']} '{h.get('title', '')}' "
-                        f"(similarity {h['score']:.2f}).",
+                        f"(similarity {h['score']:.2f}; {d.get('reason', 'same requirement')}).",
                         "evidence": h.get("title", ""),
                     }
                 )
-            return {"findings": out[:2]}
+            return {"findings": out[:2], "candidates": checked}
 
         def checklist_review() -> dict[str, Any]:
             return self.llm.complete_json("review.story", {"story": story})
@@ -137,6 +151,16 @@ class ReviewAgent(ToolAgent):
                         return True
             return False
 
+        story_text = " ".join(
+            [req.title, req.role, req.goal, req.benefit, *req.acceptance_criteria, *req.business_rules]
+        )
+        checklist = (self.last("checklist_review") or {}).get("findings", [])
+        for (
+            f
+        ) in checklist:  # grounding: a model finding must quote the story (as the judge checks test cases)
+            if isinstance(f, dict) and not grounded(str(f.get("evidence", "")), story_text):
+                f["severity"] = "minor"
+                f["text"] = f"{f.get('text', '')} (evidence not found in the story: lowered to minor by code)"
         raw = rules + [f for f in llm if isinstance(f, dict) and not same_as_rule(f)]
         findings: list[Finding] = []
         for f in raw:
@@ -159,3 +183,14 @@ class ReviewAgent(ToolAgent):
         for f in findings:
             f.penalty = SEV_PENALTY[str(f.severity)]
         return ReviewResult(req_id=req.id, score=score(findings), findings=findings)
+
+
+def grounded(evidence: str, story: str) -> bool:
+    """True if the quoted evidence is in the story (exactly, or most of its words). Empty evidence is accepted:
+    a missing part (no benefit, no unit) has nothing to quote."""
+    e = re.sub(r"\s+", " ", evidence.strip(" \"'“”„.").lower())
+    if not e:
+        return True
+    if e in re.sub(r"\s+", " ", story.lower()):
+        return True
+    return checks.overlap(e, story) >= 0.6 or not re.search(r"[a-zäöüß]{3,}", e)
