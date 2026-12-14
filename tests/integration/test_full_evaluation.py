@@ -175,3 +175,21 @@ def test_evaluation_shows_gate2_per_story(ws):
     from aiqa.evaluate import render
 
     assert "Gate 2 per story" in render(res)
+
+
+def test_evaluation_separates_generated_from_kept_and_counts_all_calls(ws):
+    class StrictJudge(MockLLM):  # scores every case 3, so the stand-in person rejects all of them at Gate 2
+        def _call(self, task, system, user, payload, temperature):
+            if task == "judge.batch":
+                scores = [{"id": c["id"], "score": 3, "notes": ["too generic"]} for c in payload["cases"]]
+                return {"scores": scores}, 1, 1
+            return super()._call(task, system, user, payload, temperature)
+
+    ws._llm = StrictJudge()
+    res = evaluate(ws, V1, CATALOG, "full", design_limit=2, max_retries=0)
+    g = res["generated"]
+    assert g["cases"] > 0 and g["judge_average"] == 3.0
+    assert g["boundary_coverage"] != "0/0" and not g["boundary_coverage"].startswith("0/")
+    assert res["design"]["boundary_coverage"].startswith("0/")  # nothing kept: all scored below 4
+    assert g["lowest_scored"][0]["notes"] == ["too generic"]
+    assert res["llm_calls"] > res["llm_calls_review"]

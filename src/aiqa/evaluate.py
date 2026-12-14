@@ -229,7 +229,7 @@ def evaluate(
         for c in stories
         for d in c["defects"]
         if d["type"] == "duplicate"
-        for p in re.findall(r"S\d+", d.get("note", ""))
+        for p in re.findall(r"\b[A-Z]\d+[a-z]?\b", d.get("note", ""))
         if c["key"] in vecs and p in vecs
     }
     pairs = [(sim(a, b), a, b) for i, a in enumerate(keys) for b in keys[i + 1 :]]
@@ -256,8 +256,11 @@ def evaluate(
             )
             s.approved_ids = s.approved_ids[:design_limit]
             say(res["design_limit"])
+        generated: list = []
         point = orch.run(s)
         while point not in ("sign_off", "finish"):
+            if point == "gate2_review":  # what the agents produced, before the stand-in person decides
+                generated = [c.model_copy(deep=True) for c in s.cases if c.status == "proposed"]
             {
                 "approve_changes": lambda: decisions.approve_changes(s, "evaluation"),
                 "gate1_review": lambda: decisions.gate1_done(s, "evaluation"),
@@ -271,24 +274,49 @@ def evaluate(
     # ------------------------------------------------------------------ test design
     if stage == "full":
         live = [c for c in s.cases if c.status in ("kept", "edited", "proposed")]
-        design = []
-        for c in stories:
-            r = found.get(c["key"])
-            if not r or not c["boundaries"] or r.id not in s.approved_ids:
-                continue
-            values: set[float] = set()
-            for tc in (x for x in live if x.req_id == r.id):
-                values |= _numbers(f"{tc.title} {tc.inputs}")
-            hit = [b for b in c["boundaries"] if float(b) in values]
-            design.append(
+
+        def boundaries(cases: list) -> tuple[list[dict[str, Any]], str]:
+            rows = []
+            for c in stories:
+                r = found.get(c["key"])
+                if not r or not c["boundaries"] or r.id not in s.approved_ids:
+                    continue
+                values: set[float] = set()
+                for tc in (x for x in cases if x.req_id == r.id):
+                    values |= _numbers(f"{tc.title} {tc.inputs}")
+                rows.append(
+                    {
+                        "story": c["key"],
+                        "expected": c["boundaries"],
+                        "found": [b for b in c["boundaries"] if float(b) in values],
+                        "techniques_used": sorted({x.technique for x in cases if x.req_id == r.id}),
+                    }
+                )
+            total = sum(len(d["expected"]) for d in rows)
+            return rows, f"{sum(len(d['found']) for d in rows)}/{total}"
+
+        design, kept_bounds = boundaries(live)
+        gen_rows, gen_bounds = boundaries(generated)
+        gen_scores = [c.judge_score for c in generated if c.judge_score is not None]
+        by_key = {r.id: k for k, r in found.items()}
+        res["generated"] = {
+            "cases": len(generated),
+            "judge_average": round(sum(gen_scores) / len(gen_scores), 2) if gen_scores else 0.0,
+            "boundary_coverage": gen_bounds,
+            "stories": gen_rows,
+            "conditions_with_cases": len({cid for c in generated for cid in c.condition_ids}),
+            "lowest_scored": [
                 {
-                    "story": c["key"],
-                    "expected": c["boundaries"],
-                    "found": hit,
-                    "techniques_used": sorted({x.technique for x in live if x.req_id == r.id}),
+                    "story": by_key.get(c.req_id, c.req_id),
+                    "technique": c.technique,
+                    "title": c.title,
+                    "expected": c.expected_result,
+                    "score": c.judge_score,
+                    "notes": c.judge_notes,
                 }
-            )
-        exp = sum(len(d["expected"]) for d in design)
+                for c in sorted(generated, key=lambda c: c.judge_score or 0)[:8]
+            ],
+        }
         scores = [c.judge_score for c in live if c.judge_score is not None]
         capped: dict[str, int] = {}
         for c in s.cases:
@@ -321,7 +349,7 @@ def evaluate(
         res["left_out"] = "; ".join(x.summary for x in s.log if x.action == "time_budget")
         res["minutes"] = round((time.monotonic() - started) / 60, 1)
         res["design"] = {
-            "boundary_coverage": f"{sum(len(d['found']) for d in design)}/{exp}",
+            "boundary_coverage": kept_bounds,
             "stories": design,
             "judge": {
                 "average": round(sum(scores) / len(scores), 2) if scores else 0.0,
@@ -380,13 +408,18 @@ def evaluate(
             "suspect_conditions": len(rep.get("suspect_conditions", [])),
             "rows": [x for x in v2rows if not x["ok"]],
         }
+    res["llm_calls_review"] = res["llm_calls"]
+    res["llm_calls"] = ws.llm.usage.calls  # all calls: review, design, judge, report and version 2
+    res["minutes"] = round((time.monotonic() - started) / 60, 1)
     return res
 
 
 def render(res: dict[str, Any]) -> str:
     e, d = res["extraction"], res["defects"]
     lines = [
-        f"Evaluation of {res['document']} · stage {res['stage']} · {res['model']} · {res['llm_calls']} LLM calls",
+        f"Evaluation of {res['document']} · stage {res['stage']} · {res['model']} · {res['llm_calls']} LLM calls"
+        + (f" ({res['llm_calls_review']} in the review stage)" if res.get("llm_calls_review") else "")
+        + (f" · {res['minutes']} min" if res.get("minutes") else ""),
         "",
         f"Extraction: {e['matched']}/{e['expected']} stories matched, {e['extracted']} extracted",
         f"  missing: {', '.join(e['missing']) or '-'}",
@@ -425,8 +458,25 @@ def render(res: dict[str, Any]) -> str:
         lines += ["", f"Note: {res['design_limit']}"]
     if res.get("left_out"):
         lines += [f"Note: time budget reached; left out: {res['left_out']}"]
+    if "generated" in res:
+        g = res["generated"]
+        lines += [
+            "",
+            f"Test design as generated (before the Gate 2 decisions): {g['cases']} cases, judge average "
+            f"{g['judge_average']}, boundary values {g['boundary_coverage']}, conditions with a case "
+            f"{g['conditions_with_cases']}",
+        ]
+        lines += [f"  {x['story']}: expected {x['expected']}, generated {x['found']}" for x in g["stories"]]
+        lines += ["  lowest-scored cases and the judge's reasons:"]
+        for x in g["lowest_scored"]:
+            lines.append(f"  {x['story']:5} {x['score']} {x['technique'][:20]:20} {x['title'][:60]}")
+            lines.append(f"        expected: {x['expected'][:100]}")
+            lines += [f"        judge: {n[:110]}" for n in x["notes"][:3]]
     if "design" in res:
-        lines += ["", f"Test design: boundary values found {res['design']['boundary_coverage']}"]
+        lines += [
+            "",
+            f"Test design as kept (after the Gate 2 decisions): boundary values found {res['design']['boundary_coverage']}",
+        ]
         if "judge" in res["design"]:
             j = res["design"]["judge"]
             lines += [

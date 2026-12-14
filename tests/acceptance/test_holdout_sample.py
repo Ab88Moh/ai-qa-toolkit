@@ -26,3 +26,6 @@ def test_evaluation_runs_on_the_holdout_sample(ws):
     assert res["document"] == "body_requirements_v1.pdf"
     assert {"extraction", "defects", "duplicates", "impact"} <= set(res)
     assert "Evaluation of body_requirements_v1.pdf" in render(res)
+    # the evaluation must read the duplicate pairs of any sample (it once only knew banking keys like S08)
+    # (with the mock, V14 is not extracted, so only the V09/V11 pair can be measured)
+    assert "V09 V11" in [x["pair"] for x in res["duplicates"]["duplicate_pairs"]]
