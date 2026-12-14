@@ -15,7 +15,7 @@ def make_llm(settings: Settings) -> LLM:
     if c.provider == "ollama":
         from .ollama import OllamaLLM
 
-        return OllamaLLM(c.model, c.ollama_url, c.temperature, c.timeout_s)
+        return OllamaLLM(c.model, c.ollama_url, c.temperature, c.timeout_s, c.max_tokens)
     if c.provider == "openai":
         from .openai_client import OpenAILLM
 

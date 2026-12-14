@@ -25,6 +25,9 @@ on:
       retries:
         description: "Stage full: Gate 2 design retries (0 = measure the first design; each retry repeats design and judge)"
         default: "0"
+      time_budget:
+        description: "Minutes after which no further story is designed or judged, so results are written before the 5-hour limit"
+        default: "230"
 
 permissions:
   contents: read
@@ -60,6 +63,7 @@ jobs:
           if [ "${{ inputs.version2 }}" = "true" ]; then V2="--v2 samples/banking_requirements_v2.pdf"; fi
           aiqa evaluate samples/banking_requirements_v1.pdf --stage "${{ inputs.stage }}" $V2 \
             --design-limit "${{ inputs.design_stories }}" --max-retries "${{ inputs.retries }}" \
+            --time-budget "${{ inputs.time_budget }}" \
             --json evaluation.json | tee evaluation.txt
       - name: Write the summary
         if: always()

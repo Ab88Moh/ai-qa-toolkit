@@ -182,7 +182,9 @@ The first **full-stage** run (all 27 approved stories) was stopped by the 5-hour
 the judge (qwen2.5:3b) scored most stories 2–3.5 of 5, so Gate 2 failed for 24 of 27 and every story was designed
 again. The Evaluate workflow now designs the first N approved stories (default 10), measures the first design
 (retries 0 by default), prints the review results before test design starts, and skips techniques the model itself
-calls "not applicable".
+calls "not applicable". The second full-stage run hung while designing the third story; since then every Ollama answer is
+limited to 2048 tokens (`llm.max_tokens`), calls slower than 60 s are logged, and a time budget (`--time-budget`,
+230 min in the workflow) leaves out the stories not yet designed or judged, so the evaluation always writes its result.
 | criteria covered by a test condition (full stage) | 54/54 | – | new in v0.3 |
 | test conditions covered by a test case (full stage) | 55/55 | – | new in v0.3 |
 

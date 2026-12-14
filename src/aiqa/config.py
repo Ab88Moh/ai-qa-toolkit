@@ -16,6 +16,7 @@ class LLMCfg(BaseModel):
     ollama_url: str = "http://localhost:11434"
     temperature: float = 0.2
     timeout_s: int = 300
+    max_tokens: int = 2048  # longest answer per call; stops a small model that repeats itself endlessly
 
 
 class EmbeddingCfg(BaseModel):

@@ -7,6 +7,7 @@ The orchestrator's LLM chooses the next step, but only from the steps that code 
 
 from __future__ import annotations
 
+import time
 from collections.abc import Callable
 from typing import Any
 
@@ -77,6 +78,17 @@ class Orchestrator:
         self.on_step = on_step or (lambda st: None)
         self.progress = progress or (lambda step: None)  # e.g. print each step in the CLI
         self.mode = settings.agents.decide_mode
+        self.deadline: float | None = None  # time.monotonic() value; after it, no further story is designed
+
+    def _out_of_time(self, s: RunState, stage: str, todo: list[str]) -> bool:
+        """At the deadline, the stories not yet done leave this run (with a note), so the run can still finish."""
+        if self.deadline is None or time.monotonic() < self.deadline or not todo:
+            return False
+        s.approved_ids = [r for r in s.approved_ids if r not in todo]
+        self._note(
+            s, "orchestrator", "time_budget", f"time budget reached in {stage}: left out {', '.join(todo)}"
+        )
+        return True
 
     def _log(self, state: RunState) -> Callable[[AgentStep], None]:
         def log(step: AgentStep) -> None:
@@ -184,7 +196,9 @@ class Orchestrator:
 
     def _do_design(self, s: RunState) -> None:
         agent = self._designer(s)
-        for rid in s.approved_ids:
+        for rid in list(s.approved_ids):
+            if self._out_of_time(s, "test design", [r for r in s.approved_ids if r not in s.designed_ids]):
+                break
             if rid not in s.designed_ids:
                 cases, why = agent.design(s.req(rid), s.cases, conditions=self._primary(s, rid))
                 s.cases += cases
@@ -196,7 +210,11 @@ class Orchestrator:
 
     def _do_judge(self, s: RunState) -> None:
         agent = JudgeAgent(self.llm, self.store, self._log(s), self.mode)
-        for rid in s.approved_ids:
+        judged: set[str] = set()
+        for rid in list(s.approved_ids):
+            if self._out_of_time(s, "judging", [r for r in s.approved_ids if r not in judged]):
+                break
+            judged.add(rid)
             mine = [
                 c for c in s.cases if c.req_id == rid and c.judge_score is None and c.status == "proposed"
             ]
@@ -223,6 +241,10 @@ class Orchestrator:
 
     def _do_design_retry(self, s: RunState) -> None:
         agent = self._designer(s)
+        if self.deadline is not None and time.monotonic() >= self.deadline:
+            s.retries = {r: self.s.gates.max_retries for r in s.gate2.failed_ids}  # type: ignore[union-attr]
+            self._note(s, "orchestrator", "time_budget", "time budget reached: no design retries")
+            return
         for rid in s.gate2.failed_ids:  # type: ignore[union-attr]
             if s.retries.get(rid, 0) >= self.s.gates.max_retries:
                 continue

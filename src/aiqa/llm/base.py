@@ -6,6 +6,7 @@ import json
 import re
 import time
 from abc import ABC, abstractmethod
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from importlib import resources
 from typing import Any
@@ -62,6 +63,8 @@ class LLM(ABC):
         self.model = model
         self.temperature = temperature
         self.usage = Usage()
+        self.slow_s = 60.0  # calls slower than this are reported through on_slow
+        self.on_slow: Callable[[str], None] = lambda msg: None
 
     def complete_json(
         self, task: str, payload: dict[str, Any], temperature: float | None = None
@@ -85,6 +88,9 @@ class LLM(ABC):
         u.completion_tokens += c_tok
         u.seconds += time.perf_counter() - t0
         u.by_task[task] = u.by_task.get(task, 0) + p_tok + c_tok
+        took = time.perf_counter() - t0
+        if took >= self.slow_s:
+            self.on_slow(f"slow call: {task} took {took:.0f} s, answer {c_tok} tokens")
         return out
 
     @abstractmethod

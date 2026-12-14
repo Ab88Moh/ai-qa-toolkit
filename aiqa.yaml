@@ -6,6 +6,7 @@ llm:
   ollama_url: http://localhost:11434
   temperature: 0.2
   timeout_s: 300
+  max_tokens: 2048     # longest answer per call (a small model can otherwise repeat itself until the timeout)
 
 embedding:
   provider: fastembed       # fastembed | hash   (hash = offline, for unit tests only; env: AIQA_EMBEDDER)

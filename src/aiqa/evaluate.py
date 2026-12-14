@@ -9,6 +9,7 @@ so different models (mock, qwen2.5:3b, qwen2.5:7b) can be compared on the same o
 from __future__ import annotations
 
 import re
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -102,9 +103,11 @@ def evaluate(
     progress: Callable[[str], None] | None = None,
     design_limit: int = 0,
     max_retries: int | None = None,
+    time_budget_min: float = 0,
 ) -> dict[str, Any]:
     """design_limit: in stage 'full', only the first N approved stories go on to test analysis and design (a small
     model needs hours for all). max_retries: override the Gate 2 design retries (0 = measure the first design)."""
+    started = time.monotonic()
     if max_retries is not None:
         ws.settings.gates.max_retries = max_retries
     say = progress or (lambda m: None)
@@ -115,7 +118,16 @@ def evaluate(
     say(f"import {Path(pdf).name}")
     s = ws.import_file(pdf, progress=say)
     ws.confirm(s, "evaluation")
-    orch = ws.orchestrator(lambda st: say(f"{st.agent:13} {st.action:28} {st.summary}"[:160]))
+    orch = ws.orchestrator(
+        lambda st: say(
+            f"{st.agent:13} {st.action:28} {st.summary}"[:150]
+            + (f"  ({st.ms / 1000:.0f} s)" if st.ms >= 1000 else "")
+        )
+    )
+    ws.llm.on_slow = lambda msg: say(f"{'llm':13} {msg}")
+    if time_budget_min:
+        orch.deadline = started + time_budget_min * 60
+        say(f"time budget: {time_budget_min:g} min; after it no further story is designed or judged")
     while allowed_steps(s, ws.settings.gates.max_retries)[0] in ("review", "gate1"):
         step = allowed_steps(s, ws.settings.gates.max_retries)[0]
         getattr(orch, f"_do_{step}")(s)
@@ -290,6 +302,8 @@ def evaluate(
                         else "vague"
                     )
                     capped[k] = capped.get(k, 0) + 1
+        res["left_out"] = "; ".join(x.summary for x in s.log if x.action == "time_budget")
+        res["minutes"] = round((time.monotonic() - started) / 60, 1)
         res["design"] = {
             "boundary_coverage": f"{sum(len(d['found']) for d in design)}/{exp}",
             "stories": design,
@@ -393,6 +407,8 @@ def render(res: dict[str, Any]) -> str:
         lines += [f"  {x['pair']}: {x['similarity']}" for x in dd["most_similar_other_pairs"]]
     if "design_limit" in res:
         lines += ["", f"Note: {res['design_limit']}"]
+    if res.get("left_out"):
+        lines += [f"Note: time budget reached; left out: {res['left_out']}"]
     if "design" in res:
         lines += ["", f"Test design: boundary values found {res['design']['boundary_coverage']}"]
         if "judge" in res["design"]:

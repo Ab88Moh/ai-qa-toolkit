@@ -13,18 +13,27 @@ class OllamaLLM(LLM):
     name = "ollama"
 
     def __init__(
-        self, model: str, url: str = "http://localhost:11434", temperature: float = 0.2, timeout_s: int = 300
+        self,
+        model: str,
+        url: str = "http://localhost:11434",
+        temperature: float = 0.2,
+        timeout_s: int = 300,
+        max_tokens: int = 2048,
     ):
         super().__init__(model, temperature)
         self.url = url.rstrip("/")
         self.timeout = timeout_s
+        self.max_tokens = max_tokens
 
     def _call(self, task, system, user, payload, temperature) -> tuple[dict[str, Any], int, int]:
         body = {
             "model": self.model,
             "stream": False,
             "format": "json",
-            "options": {"temperature": self.temperature if temperature is None else temperature},
+            "options": {
+                "temperature": self.temperature if temperature is None else temperature,
+                "num_predict": self.max_tokens,  # an endless answer is cut off; the JSON check then asks once more
+            },
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
         }
         try:

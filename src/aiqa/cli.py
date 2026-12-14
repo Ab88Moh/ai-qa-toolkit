@@ -148,6 +148,9 @@ def evaluate_cmd(
     max_retries: int = typer.Option(
         -1, help="Gate 2 design retries (-1 = as in aiqa.yaml, 0 = first design only)"
     ),
+    time_budget: float = typer.Option(
+        0, help="Minutes; after them no further story is designed or judged (0 = none)"
+    ),
 ) -> None:
     """Run the pipeline on a sample with planted errors and compare the result with its answer key."""
     from .evaluate import evaluate, render
@@ -161,6 +164,7 @@ def evaluate_cmd(
         progress=lambda m: typer.echo(f"  {m}"),
         design_limit=design_limit,
         max_retries=None if max_retries < 0 else max_retries,
+        time_budget_min=time_budget,
     )
     typer.echo(render(res))
     if json_out:

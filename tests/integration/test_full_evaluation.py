@@ -44,3 +44,53 @@ def test_full_evaluation_reports_review_first_and_can_limit_design(ws):
     assert "first 3 of" in res["design_limit"]
     assert res["design"]["judge"]["gate2_passed"].endswith("/3")
     assert ws.settings.gates.max_retries == 0
+
+
+def test_after_the_time_budget_the_run_still_finishes(ws):
+    import time
+
+    from aiqa import decisions as D
+
+    s = ws.import_file(V1, max_stories=6)
+    ws.confirm(s)
+    orch = ws.orchestrator()
+    point = orch.run(s)
+    while point != "conditions_review":
+        D.gate1_done(s)
+        point = orch.run(s)
+    D.conditions_done(s)
+    orch.deadline = time.monotonic() - 1  # the budget is used up before test design starts
+    point = orch.run(s)
+    while point not in ("sign_off", "finish"):
+        D.gate2_done(s, 4.0)
+        point = orch.run(s)
+    assert point == "sign_off" and s.report is not None
+    assert any(x.action == "time_budget" for x in s.log)
+    assert not s.cases
+
+
+def test_ollama_answers_are_limited_and_slow_calls_reported(monkeypatch):
+    import httpx
+
+    from aiqa.llm.ollama import OllamaLLM
+
+    sent = {}
+
+    class Reply:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {"message": {"content": '{"ok": true}'}, "prompt_eval_count": 1, "eval_count": 2}
+
+    def post(url, json, timeout):
+        sent.update(json)
+        return Reply()
+
+    monkeypatch.setattr(httpx, "post", post)
+    llm = OllamaLLM("qwen2.5:3b", max_tokens=1234)
+    msgs = []
+    llm.slow_s, llm.on_slow = 0.0, msgs.append
+    assert llm.complete_json("review.story", {"story": {}}) == {"ok": True}
+    assert sent["options"]["num_predict"] == 1234
+    assert msgs and msgs[0].startswith("slow call: review.story")
