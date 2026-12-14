@@ -3,3 +3,6 @@ DEF-17,REQ-001,high,Failed attempt counter not reset after successful login,Coun
 DEF-23,REQ-004,critical,Transfer of exactly 5000 EUR rejected although within limit,Off-by-one: limit check used < instead of <=
 DEF-31,REQ-005,medium,Paid transfer could be reopened via API,Missing state check in API endpoint
 DEF-40,REQ-002,low,Password with 64 characters rejected,Maximum length checked as < 64
+DEF-61,BCM-WIN-02,critical,Anti-pinch not active during express close,Reversal check only called in manual mode
+DEF-62,BCM-LCK-01,high,Doors locked at 14 km/h instead of above 15 km/h,Speed threshold compared with >= on a rounded value
+DEF-63,BCM-WIP-01,medium,Interval of 20 s not selectable,Upper limit of the interval setting checked with <

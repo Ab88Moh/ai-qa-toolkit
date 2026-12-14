@@ -38,6 +38,8 @@ SAMPLES = {
     "Small sample, version 2 (changed: try 'Import as new version')": "requirements_v2.pdf",
     "Extended sample with planted errors, version 1 (32 stories)": "banking_requirements_v1.pdf",
     "Extended sample, version 2 (for the impact analysis)": "banking_requirements_v2.pdf",
+    "Hold-out sample: vehicle body functions, version 1 (25 stories)": "body_requirements_v1.pdf",
+    "Hold-out sample: vehicle body functions, version 2": "body_requirements_v2.pdf",
     "Excel backlog (2 stories)": "stories.xlsx",
 }
 

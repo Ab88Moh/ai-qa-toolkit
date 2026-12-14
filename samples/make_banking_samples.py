@@ -649,7 +649,8 @@ def section_key(st: dict) -> tuple[int, int]:
     return int(a), int(b)
 
 
-def blocks_for(stories: list[dict]) -> list:
+def blocks_for(stories: list[dict], chapters: dict[str, str] | None = None) -> list:
+    chapters = CHAPTERS if chapters is None else chapters
     out: list = []
     chapter = None
     shared_done: set[str] = set()
@@ -657,7 +658,7 @@ def blocks_for(stories: list[dict]) -> list:
         ch = st["section"].split(".")[0]
         if ch != chapter:
             chapter = ch
-            out.append(("h1", f"{ch} {CHAPTERS.get(ch, 'Documents')}"))
+            out.append(("h1", f"{ch} {chapters.get(ch, 'Documents')}"))
         if st.get("shared_section"):
             if st["shared_section"] not in shared_done:
                 shared_done.add(st["shared_section"])
@@ -691,7 +692,16 @@ def blocks_for(stories: list[dict]) -> list:
     return out
 
 
-def write_pdf(stories: list[dict], version: int, path: Path) -> None:
+def write_pdf(
+    stories: list[dict],
+    version: int,
+    path: Path,
+    title: str = "Online Banking Portal - Extended Requirements Specification",
+    footer_text: str = "Online Banking Portal",
+    intro: list | None = None,
+    appendix: list | None = None,
+    chapters: dict[str, str] | None = None,
+) -> None:
     ss = getSampleStyleSheet()
     style = {
         "title": ss["Title"],
@@ -700,10 +710,9 @@ def write_pdf(stories: list[dict], version: int, path: Path) -> None:
         "p": ss["BodyText"],
         "li": ss["BodyText"],
     }
-    flow: list = [
-        Paragraph(f"Online Banking Portal - Extended Requirements Specification v{version}.0", ss["Title"])
-    ]
-    for kind, val in INTRO + blocks_for(stories) + APPENDIX:
+    flow: list = [Paragraph(f"{title} v{version}.0", ss["Title"])]
+    parts = (INTRO if intro is None else intro) + blocks_for(stories, chapters)
+    for kind, val in parts + (APPENDIX if appendix is None else appendix):
         if kind == "pagebreak":
             flow.append(PageBreak())
         elif kind == "table":
@@ -724,7 +733,7 @@ def write_pdf(stories: list[dict], version: int, path: Path) -> None:
 
     def footer(canvas, doc):  # header/footer pitfall: these lines must not end up in a criterion
         canvas.setFont("Helvetica", 8)
-        canvas.drawString(40, 20, f"Online Banking Portal - Page {doc.page}")
+        canvas.drawString(40, 20, f"{footer_text} - Page {doc.page}")
         canvas.drawRightString(555, 820, "CONFIDENTIAL - fictional sample")
 
     SimpleDocTemplate(str(path), pagesize=A4, title=path.stem).build(

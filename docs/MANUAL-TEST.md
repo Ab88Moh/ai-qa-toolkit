@@ -30,7 +30,7 @@ streamlit run gui/app.py                   # opens http://localhost:8501
 
 | ID | Objective | Steps | Expected result |
 |---|---|---|---|
-| M01 | Knowledge base is indexed | Page **Knowledge base** → *Re-index changed files* | Table: domain_docs 11, test_history 9, tool_knowledge 12 |
+| M01 | Knowledge base is indexed | Page **Knowledge base** → *Re-index changed files* | Table: domain_docs 17, test_history 12, tool_knowledge 12 |
 | M02 | PDF import | Page **Upload** → choose `samples/requirements_v1.pdf` → *Extract stories* | 6 stories; each expander shows role, goal, criteria, the source sentence and the page |
 | M03 | Static review stops a vague story | *Confirm stories and start* → page **Gate 1 review** | Only **REQ-003 Session timeout** failed, score **25**; findings name *quickly*, *reasonable*, *user-friendly*; a proposal and questions are shown |
 | M04 | (negative) A proposal with placeholders is not enough | Click *Accept proposal* | The story is reviewed again and **fails again** (score 50): the proposal contains `[measurable value]`, a critical finding |

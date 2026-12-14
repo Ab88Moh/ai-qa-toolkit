@@ -224,6 +224,28 @@ must quote the story, be about its topic and state a conflict (not an absence); 
 check. The model's split of a single story is undone (splitting is the author's decision), and a change of numbers
 or a filled placeholder (TBD → 30 days) is "changed" by code.
 
+### Hold-out sample: does it work on documents it has never seen?
+
+The banking sample is used to develop the toolkit: every code check added after an evaluation was tested on it.
+A second sample therefore only **measures** and is never used for tuning: `samples/body_requirements_v1.pdf` and
+`_v2.pdf` (vehicle body functions of a fictional body control module, 25 stories, 18 planted defects, answer key
+`samples/body_catalog.yaml`, generator `samples/make_body_samples.py`). It differs on purpose: another domain,
+technical units (V, N, ms, km/h), requirement IDs, "shall" system requirements next to user stories, English and
+German. Its answer key says what a careful reviewer should find; it was written without checking what the current
+code checks find. Choose it with **Actions → Evaluate → sample: body**.
+
+First measurement, with the rule-based mock only:
+
+| Measure | banking (development) | body (hold-out) |
+|---|---|---|
+| stories extracted (mock) | 32/32 | 18/25: "shall" requirements, "Als … möchte ich, dass …" and a story without "As a" are not extracted by the mock |
+| defect detection (mock) | 76.2 % | 38.9 % (rules 6/11) |
+| rule layer | 14/14 | 6/11: e.g. both conflicts with the specification (150 N vs 100 N, 20 km/h vs 15 km/h) missed |
+| impact analysis v2 | 32/32 | 18/18 of the extracted stories |
+
+So the rules generalise less than the banking numbers suggest. These results are recorded, not "fixed" on this
+sample; improvements are developed on the banking sample (or a new development sample) and then measured here again.
+
 ## Tool benchmarks
 
 Weights (in `aiqa.yaml`): **quality 40 %, speed 25 %, cost 20 %, effort 15 %**. Each candidate runs the same task 3 times on the same machine; the median counts. Cost = CPU minutes × a rate you set. Quality is counted on sample projects with **planted defects**.

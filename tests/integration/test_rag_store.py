@@ -7,7 +7,7 @@ from aiqa.rag.ingest import ingest_knowledge
 
 def test_ingest_creates_all_collections(store):
     stats = store.stats()
-    assert stats["domain_docs"] > 0 and stats["test_history"] == 9 and stats["tool_knowledge"] >= 10
+    assert stats["domain_docs"] > 0 and stats["test_history"] == 12 and stats["tool_knowledge"] >= 10
 
 
 def test_reingest_skips_unchanged_and_handles_changes(store, settings):

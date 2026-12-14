@@ -5,6 +5,11 @@ name: Evaluate
 on:
   workflow_dispatch:
     inputs:
+      sample:
+        description: "banking = development sample (32 stories) · body = hold-out sample, vehicle body functions (25 stories; measure only, never tune on it)"
+        type: choice
+        options: ["banking", "body"]
+        default: "banking"
       model:
         description: "Ollama model (7b/8b: better answers, about 2x slower)"
         type: choice
@@ -60,8 +65,10 @@ jobs:
       - name: Evaluate against the answer key
         run: |
           V2=""
-          if [ "${{ inputs.version2 }}" = "true" ]; then V2="--v2 samples/banking_requirements_v2.pdf"; fi
-          aiqa evaluate samples/banking_requirements_v1.pdf --stage "${{ inputs.stage }}" $V2 \
+          S="${{ inputs.sample }}"
+          if [ "${{ inputs.version2 }}" = "true" ]; then V2="--v2 samples/${S}_requirements_v2.pdf"; fi
+          aiqa evaluate "samples/${S}_requirements_v1.pdf" --catalog "samples/${S}_catalog.yaml" \
+            --stage "${{ inputs.stage }}" $V2 \
             --design-limit "${{ inputs.design_stories }}" --max-retries "${{ inputs.retries }}" \
             --time-budget "${{ inputs.time_budget }}" \
             --json evaluation.json | tee evaluation.txt
@@ -69,7 +76,7 @@ jobs:
         if: always()
         run: |
           {
-            echo "### Evaluation: ${{ inputs.model }}, stage ${{ inputs.stage }}"
+            echo "### Evaluation: ${{ inputs.sample }} sample, ${{ inputs.model }}, stage ${{ inputs.stage }}"
             echo '```'
             if grep -q '^Evaluation of' evaluation.txt; then
               sed -n '/^Evaluation of/,$p' evaluation.txt
@@ -82,7 +89,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: evaluation-${{ inputs.stage }}
+          name: evaluation-${{ inputs.sample }}-${{ inputs.stage }}
           path: |
             evaluation.json
             evaluation.txt
