@@ -100,7 +100,13 @@ def evaluate(
     stage: str = "review",
     v2_pdf: str | Path | None = None,
     progress: Callable[[str], None] | None = None,
+    design_limit: int = 0,
+    max_retries: int | None = None,
 ) -> dict[str, Any]:
+    """design_limit: in stage 'full', only the first N approved stories go on to test analysis and design (a small
+    model needs hours for all). max_retries: override the Gate 2 design retries (0 = measure the first design)."""
+    if max_retries is not None:
+        ws.settings.gates.max_retries = max_retries
     say = progress or (lambda m: None)
     cat = yaml.safe_load(Path(catalog_path).read_text(encoding="utf-8"))
     stories = cat["stories"]
@@ -110,23 +116,10 @@ def evaluate(
     s = ws.import_file(pdf, progress=say)
     ws.confirm(s, "evaluation")
     orch = ws.orchestrator(lambda st: say(f"{st.agent:13} {st.action:28} {st.summary}"[:160]))
-    if stage == "review":
-        while allowed_steps(s, ws.settings.gates.max_retries)[0] in ("review", "gate1"):
-            step = allowed_steps(s, ws.settings.gates.max_retries)[0]
-            getattr(orch, f"_do_{step}")(s)
-        s.save(ws.data)
-    else:
-        point = orch.run(s)
-        while point not in ("sign_off", "finish"):
-            {
-                "approve_changes": lambda: decisions.approve_changes(s, "evaluation"),
-                "gate1_review": lambda: decisions.gate1_done(s, "evaluation"),
-                "conditions_review": lambda: decisions.conditions_done(s, "evaluation"),
-                "gate2_review": lambda: decisions.gate2_done(
-                    s, ws.settings.gates.gate2_min_judge, "evaluation"
-                ),
-            }[point]()
-            point = orch.run(s)
+    while allowed_steps(s, ws.settings.gates.max_retries)[0] in ("review", "gate1"):
+        step = allowed_steps(s, ws.settings.gates.max_retries)[0]
+        getattr(orch, f"_do_{step}")(s)
+    s.save(ws.data)
 
     found = match(stories, s.requirements)
     res: dict[str, Any] = {
@@ -240,6 +233,29 @@ def evaluate(
         ],
     }
 
+    # ------------------------------------------------------------------ the rest of the pipeline (stage full)
+    if stage == "full":
+        say("review results (printed now, so they are kept if the full run is stopped):")
+        for line in render(res).splitlines():
+            say(f"  {line}")
+        if design_limit and len(s.approved_ids) > design_limit:
+            res["design_limit"] = (
+                f"test analysis and design for the first {design_limit} of {len(s.approved_ids)} approved stories"
+            )
+            s.approved_ids = s.approved_ids[:design_limit]
+            say(res["design_limit"])
+        point = orch.run(s)
+        while point not in ("sign_off", "finish"):
+            {
+                "approve_changes": lambda: decisions.approve_changes(s, "evaluation"),
+                "gate1_review": lambda: decisions.gate1_done(s, "evaluation"),
+                "conditions_review": lambda: decisions.conditions_done(s, "evaluation"),
+                "gate2_review": lambda: decisions.gate2_done(
+                    s, ws.settings.gates.gate2_min_judge, "evaluation"
+                ),
+            }[point]()
+            point = orch.run(s)
+
     # ------------------------------------------------------------------ test design
     if stage == "full":
         live = [c for c in s.cases if c.status in ("kept", "edited", "proposed")]
@@ -261,9 +277,29 @@ def evaluate(
                 }
             )
         exp = sum(len(d["expected"]) for d in design)
+        scores = [c.judge_score for c in live if c.judge_score is not None]
+        capped: dict[str, int] = {}
+        for c in s.cases:
+            for n in c.judge_notes:
+                if n.startswith("code check:"):
+                    k = (
+                        "other story"
+                        if "another story" in n
+                        else "duplicate"
+                        if "duplicate" in n
+                        else "vague"
+                    )
+                    capped[k] = capped.get(k, 0) + 1
         res["design"] = {
             "boundary_coverage": f"{sum(len(d['found']) for d in design)}/{exp}",
             "stories": design,
+            "judge": {
+                "average": round(sum(scores) / len(scores), 2) if scores else 0.0,
+                "cases": len(live),
+                "gate2_passed": f"{len(s.gate2.passed_ids) if s.gate2 else 0}/{len(s.approved_ids)}",
+                "capped": capped,
+                "skipped_techniques": sum(1 for x in s.log if x.action == "skip_technique"),
+            },
         }
         conds = s.live_conditions()
         covered = {cid for c in live for cid in c.condition_ids}
@@ -355,8 +391,17 @@ def render(res: dict[str, Any]) -> str:
         lines += [f"  {x['pair']}: {x['similarity']}" for x in dd["duplicate_pairs"]]
         lines += ["  most similar pairs that are NOT duplicates:"]
         lines += [f"  {x['pair']}: {x['similarity']}" for x in dd["most_similar_other_pairs"]]
+    if "design_limit" in res:
+        lines += ["", f"Note: {res['design_limit']}"]
     if "design" in res:
         lines += ["", f"Test design: boundary values found {res['design']['boundary_coverage']}"]
+        if "judge" in res["design"]:
+            j = res["design"]["judge"]
+            lines += [
+                f"  judge average {j['average']} over {j['cases']} kept cases; Gate 2 passed {j['gate2_passed']}; "
+                f"capped by code checks {j['capped']}; techniques the model called not applicable and code skipped: "
+                f"{j['skipped_techniques']}"
+            ]
         lines += [
             f"  {x['story']}: expected {x['expected']}, found {x['found']}" for x in res["design"]["stories"]
         ]

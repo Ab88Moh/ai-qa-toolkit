@@ -9,7 +9,7 @@ from typing import Any
 
 from .. import checks
 from ..llm.mock import analyse_story, choose_techniques
-from ..schemas import Requirement, TestCase, TestCondition, TestStep
+from ..schemas import AgentStep, Requirement, TestCase, TestCondition, TestStep
 from .base import ToolAgent
 from .review import STORY_FIELDS
 
@@ -20,6 +20,13 @@ TECHNIQUES = [
     "state_transition",
     "atdd",
 ]
+
+
+NOT_APPLICABLE = re.compile(
+    r"not applicable|does not (provide|involve|describe|have|mention) any|no (numeric|basis|states?\b)"
+    r"|there are no multiple|nicht anwendbar|keine (zahlen|zustände)",
+    re.I,
+)
 
 
 def _tokens(t: str) -> set[str]:
@@ -225,6 +232,15 @@ class TestDesignAgent(ToolAgent):
             for p in plan.get("techniques", [])
             if isinstance(p, dict) and p.get("technique") in self.techniques
         ]
+        for p in [p for p in chosen if NOT_APPLICABLE.search(str(p.get("why", "")))]:
+            chosen.remove(p)  # the model chose a technique and said in the same breath that it does not fit
+            self.log(
+                AgentStep(
+                    agent=self.name,
+                    action="skip_technique",
+                    summary=f"{p['technique']}: skipped by code, the model's own reason says it does not apply",
+                )
+            )
         if not chosen:  # the model gave nothing usable: fall back to the rule-based choice
             chosen = [
                 {"technique": t, "why": "fallback rule"} for t in choose_techniques(analysis, self.techniques)

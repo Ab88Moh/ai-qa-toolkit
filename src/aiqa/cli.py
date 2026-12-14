@@ -142,11 +142,26 @@ def evaluate_cmd(
     v2: Path = typer.Option(None, help="Version 2 of the document: also evaluate the impact analysis"),
     json_out: Path = typer.Option(None, "--json", help="Also write the result as JSON"),
     min_detection: float = typer.Option(0.0, help="Exit 1 if the defect detection percentage is lower"),
+    design_limit: int = typer.Option(
+        0, help="Stage full: design tests for the first N approved stories only (0 = all)"
+    ),
+    max_retries: int = typer.Option(
+        -1, help="Gate 2 design retries (-1 = as in aiqa.yaml, 0 = first design only)"
+    ),
 ) -> None:
     """Run the pipeline on a sample with planted errors and compare the result with its answer key."""
     from .evaluate import evaluate, render
 
-    res = evaluate(ws(), file, catalog, stage, v2, progress=lambda m: typer.echo(f"  {m}"))
+    res = evaluate(
+        ws(),
+        file,
+        catalog,
+        stage,
+        v2,
+        progress=lambda m: typer.echo(f"  {m}"),
+        design_limit=design_limit,
+        max_retries=None if max_retries < 0 else max_retries,
+    )
     typer.echo(render(res))
     if json_out:
         json_out.write_text(json.dumps(res, indent=1, ensure_ascii=False), encoding="utf-8")

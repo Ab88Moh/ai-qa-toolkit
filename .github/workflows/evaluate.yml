@@ -19,6 +19,12 @@ on:
         description: "Also evaluate the impact analysis with version 2"
         type: boolean
         default: true
+      design_stories:
+        description: "Stage full: test analysis and design for the first N approved stories (0 = all; 3b needs about 6 min per story)"
+        default: "10"
+      retries:
+        description: "Stage full: Gate 2 design retries (0 = measure the first design; each retry repeats design and judge)"
+        default: "0"
 
 permissions:
   contents: read
@@ -52,14 +58,21 @@ jobs:
         run: |
           V2=""
           if [ "${{ inputs.version2 }}" = "true" ]; then V2="--v2 samples/banking_requirements_v2.pdf"; fi
-          aiqa evaluate samples/banking_requirements_v1.pdf --stage "${{ inputs.stage }}" $V2 --json evaluation.json | tee evaluation.txt
+          aiqa evaluate samples/banking_requirements_v1.pdf --stage "${{ inputs.stage }}" $V2 \
+            --design-limit "${{ inputs.design_stories }}" --max-retries "${{ inputs.retries }}" \
+            --json evaluation.json | tee evaluation.txt
       - name: Write the summary
         if: always()
         run: |
           {
             echo "### Evaluation: ${{ inputs.model }}, stage ${{ inputs.stage }}"
             echo '```'
-            sed -n '/^Evaluation of/,$p' evaluation.txt
+            if grep -q '^Evaluation of' evaluation.txt; then
+              sed -n '/^Evaluation of/,$p' evaluation.txt
+            else
+              echo "Stopped before the end. Review results printed during the run:"
+              awk '/review results \(printed now/{on=1; next} on && /^    /{print substr($0,5); next} on{exit}' evaluation.txt
+            fi
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7

@@ -169,14 +169,20 @@ condition, conditions covered by a case) and the impact analysis. The output als
 similarity of the known duplicate pairs next to the most similar non-duplicate pairs, so the duplicate threshold
 (`rag.duplicate_threshold`) can be set from measured values. To measure a real model, run **Actions → Evaluate**.
 
-| Measure | mock (offline) | qwen2.5:3b, run 1 | run 2 | run 3 |
-|---|---|---|---|---|
-| stories extracted | 32/32 | 32/32 | 32/32 | 34 (model split S13) |
-| criteria copied correctly | 32/32 | 25/32 | **32/32** | 31/32 |
-| defect detection percentage | 76.2% | 60% | 76.2% | **85.7%** (rules 14/14, llm 2/5, rag 2/2) |
-| Gate 1 as expected | 22/24 | 23/24 | 16/24 | 18/24 |
-| impact analysis v2 | 32/32 | 17/32 | 31/32 | 31/32 |
-| LLM calls (review stage + v2) | 98 | 96 | 96 | 103 |
+| Measure | mock (offline) | qwen2.5:3b, run 1 | run 2 | run 3 | run 4 |
+|---|---|---|---|---|---|
+| stories extracted | 32/32 | 32/32 | 32/32 | 34 (model split S13) | **32/32** |
+| criteria copied correctly | 32/32 | 25/32 | 32/32 | 31/32 | **32/32** |
+| defect detection percentage | 76.2% | 60% | 76.2% | 85.7% | **90.5%** (rules 14/14, llm 3/5, rag 2/2) |
+| Gate 1 as expected | 22/24 | 23/24 | 16/24 | 18/24 | **22/24** |
+| impact analysis v2 | 32/32 | 17/32 | 31/32 | 31/32 | **32/32** |
+| LLM calls (review stage + v2) | 98 | 96 | 96 | 103 | 99 |
+
+The first **full-stage** run (all 27 approved stories) was stopped by the 5-hour limit during the design retries:
+the judge (qwen2.5:3b) scored most stories 2–3.5 of 5, so Gate 2 failed for 24 of 27 and every story was designed
+again. The Evaluate workflow now designs the first N approved stories (default 10), measures the first design
+(retries 0 by default), prints the review results before test design starts, and skips techniques the model itself
+calls "not applicable".
 | criteria covered by a test condition (full stage) | 54/54 | – | new in v0.3 |
 | test conditions covered by a test case (full stage) | 55/55 | – | new in v0.3 |
 

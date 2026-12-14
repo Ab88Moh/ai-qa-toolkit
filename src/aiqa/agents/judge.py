@@ -89,7 +89,9 @@ class JudgeAgent(ToolAgent):
                         ),
                     )
             capped = code_checks()
-            scores = [c.judge_score for c in self.cases if c.judge_score is not None]
+            scores = [
+                c.judge_score for c in self.cases if c.judge_score is not None and c.status != "rejected"
+            ]
             return {"avg": round(sum(scores) / len(scores), 2) if scores else 0.0, "capped_by_code": capped}
 
         def cap(c: TestCase, limit: float, reason: str) -> None:
