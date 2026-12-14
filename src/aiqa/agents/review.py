@@ -36,7 +36,7 @@ class ReviewAgent(ToolAgent):
     ]
     max_steps = 8
 
-    def __init__(self, llm, store=None, log=None, mode: str = "efficient", dup_threshold: float = 0.72):
+    def __init__(self, llm, store=None, log=None, mode: str = "efficient", dup_threshold: float = 0.65):
         super().__init__(llm, log, mode)
         self.store = store
         self.dup_threshold = dup_threshold
@@ -182,11 +182,11 @@ class ReviewAgent(ToolAgent):
             elif checks.overlap(text, story_text) < 0.3 and str(f.get("severity")) != "minor":
                 f["severity"] = "minor"
                 f["text"] = f"{text} (not about this story's topic: lowered to minor by code)"
-        for (
-            f
-        ) in checklist:  # the rule check owns missing parts; the model often claims a present part is missing
+        for f in checklist:  # rules own missing parts; the model often claims a present part is missing
             if MISSING_PART.search(str(f.get("text", ""))):
                 f["drop"] = "missing parts are checked by rules"
+            elif echoes_checklist(str(f.get("text", ""))):
+                f["drop"] = "the model repeated a checklist instruction instead of a finding"
         raw = rules + [f for f in llm if isinstance(f, dict) and not f.get("drop") and not same_as_rule(f)]
         findings: list[Finding] = []
         for f in raw:
@@ -233,3 +233,21 @@ MISSING_PART = re.compile(
     r"|\b(goal|benefit|role|acceptance criteria) (is|are) (missing|not (provided|given|specified))",
     re.I,
 )
+
+
+def _checklist_phrases() -> list[str]:
+    """Opening words of each checklist item in the review prompt, without number and label."""
+    from ..llm.base import load_prompt
+
+    out = []
+    for line in load_prompt("review.story").splitlines():
+        m = re.match(r"\s*\d+\.\s+\w[\w ,]*:\s*(.+)", line)
+        if m and len(m.group(1)) >= 30:
+            out.append(re.sub(r"\s+", " ", m.group(1).lower())[:35])
+    return out
+
+
+def echoes_checklist(text: str) -> bool:
+    """A 'finding' that copies a checklist instruction ("every criterion has an observable, measurable result")."""
+    t = re.sub(r"\s+", " ", text.lower())
+    return any(p in t for p in _checklist_phrases())

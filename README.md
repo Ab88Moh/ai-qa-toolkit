@@ -185,6 +185,14 @@ again. The Evaluate workflow now designs the first N approved stories (default 1
 calls "not applicable". The second full-stage run hung while designing the third story; since then every Ollama answer is
 limited to 2048 tokens (`llm.max_tokens`), calls slower than 60 s are logged, and a time budget (`--time-budget`,
 230 min in the workflow) leaves out the stories not yet designed or judged, so the evaluation always writes its result.
+
+First complete full-stage run (qwen2.5:3b, first 10 approved stories, no retries): 12 test conditions (22/23
+criteria covered), judge average 4.0 over 21 kept cases, but Gate 2 passed only 2/10. The code checks removed 14
+duplicates and capped 9 cases that fit another story; 3 conditions were left without a case, and boundary values
+were found for 6/15 (the model often left out boundary value analysis). Fixes: a numeric limit in a criterion
+always adds boundary value analysis; a removed duplicate hands its condition links to the case it repeats; review
+"findings" that only repeat a checklist instruction are dropped; duplicate candidates start at similarity 0.65
+(the known pair S08/S31 measured 0.71–0.78 across runs); the evaluation prints Gate 2 per story.
 | criteria covered by a test condition (full stage) | 54/54 | – | new in v0.3 |
 | test conditions covered by a test case (full stage) | 55/55 | – | new in v0.3 |
 
@@ -276,8 +284,19 @@ Codespaces: `.devcontainer/` gives Python 3.12, Docker and the full stack (`dock
 
 * The **mock LLM** uses simple rules. It makes the pipeline, GUI and tests work offline, but its review and test design are far weaker than a real model's. Use Ollama (7B+) for real work.
 * Small local models (1.5B–3B) often return weaker JSON and German; expect retries and more edits at the gates.
+  With qwen2.5:3b the review reaches 90 % defect detection on the extended sample, but its results vary from run to
+  run (a defect found in one run can be missed in the next), and as quality judge it scores strictly (averages 2–3.5
+  of 5), so Gate 2 often fails.
+* **Run time on CPU**: on a free GitHub runner (no GPU) a 3B model needs about 35 s per call, i.e. about 1 hour to
+  review 32 stories and 6–7 minutes per story for test analysis, design and judging. A GPU or a cloud API is roughly
+  10× or more faster. The Evaluate workflow therefore designs only the first N stories and has a time budget.
 * The toolkit **designs** tests; it does not execute them. The report says "ready for test execution", not "ready for release".
-* The sample requirements contain only 6 stories, so recall@5 is easy to reach; MRR is the more telling number.
+* The **RAG retrieval test** (`aiqa rag-eval`, golden queries in `tests/golden/rag_queries.yaml`) still uses the
+  small sample (6 stories), so recall@5 is easy to reach; MRR is the more telling number. The 32-story sample is
+  used by `aiqa evaluate` (defects, Gate 1, duplicates, impact), not by the retrieval test.
+* The **extended sample is both the measuring stick and the source of the fixes**: the code checks added after each
+  evaluation were tested on it, so its scores are likely better than on unseen documents. Each fix is a general
+  rule, not a rule for one story; a second, unseen sample would measure this independently.
 * CI/CD and UI-automation benchmark candidates are defined but experimental.
 * The **number conflict rule** reports one known false alarm in the sample: a postal code with 5 digits vs. the
   6-digit one-time code (both mention a "code"). It is labelled "possible conflict, please check".

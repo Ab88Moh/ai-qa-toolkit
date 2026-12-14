@@ -29,6 +29,13 @@ NOT_APPLICABLE = re.compile(
 )
 
 
+LIMIT = re.compile(
+    r"\b(at least|at most|up to|more than|less than|fewer than|between|maximum|minimum|exactly|within"
+    r"|mindestens|höchstens|bis zu|mehr als|weniger als|zwischen|genau|innerhalb)\b[^.;]{0,25}?\d",
+    re.I,
+)
+
+
 def _tokens(t: str) -> set[str]:
     return set(re.findall(r"[a-zäöüß0-9]{3,}", t.lower()))
 
@@ -241,6 +248,11 @@ class TestDesignAgent(ToolAgent):
                     summary=f"{p['technique']}: skipped by code, the model's own reason says it does not apply",
                 )
             )
+        bva = "boundary_value_analysis"
+        if bva in self.techniques and not any(p["technique"] == bva for p in chosen):
+            limits = [c for c in self.req.acceptance_criteria + self.req.business_rules if LIMIT.search(c)]
+            if limits:  # ISTQB 4.2.2: a numeric limit has boundaries, and defects cluster there
+                chosen.append({"technique": bva, "why": f"code rule: numeric limit in '{limits[0][:60]}'"})
         if not chosen:  # the model gave nothing usable: fall back to the rule-based choice
             chosen = [
                 {"technique": t, "why": "fallback rule"} for t in choose_techniques(analysis, self.techniques)

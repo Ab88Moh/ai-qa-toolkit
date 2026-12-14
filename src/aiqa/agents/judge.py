@@ -119,6 +119,11 @@ class JudgeAgent(ToolAgent):
                 key = f"{c.title} {c.inputs} {c.expected_result}"
                 dup = next((cid for cid, e in earlier if checks.is_duplicate(key, e)), None)
                 if dup:
+                    kept = next((x for x in [*self.existing, *self.cases] if x.id == dup), None)
+                    if (
+                        kept is not None
+                    ):  # the kept case tests the same thing: it also covers these conditions
+                        kept.condition_ids = list(dict.fromkeys(kept.condition_ids + c.condition_ids))
                     cap(c, 2.0, f"duplicate of {dup}")
                     c.status = (
                         "rejected"  # a duplicate adds nothing: removed, not counted in the story's average

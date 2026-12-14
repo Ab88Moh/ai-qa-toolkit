@@ -94,3 +94,84 @@ def test_ollama_answers_are_limited_and_slow_calls_reported(monkeypatch):
     assert llm.complete_json("review.story", {"story": {}}) == {"ok": True}
     assert sent["options"]["num_predict"] == 1234
     assert msgs and msgs[0].startswith("slow call: review.story")
+
+
+# ------------------------------------------------------------------ first complete full-stage run (10 stories)
+def test_findings_that_repeat_the_checklist_are_dropped(reqs_v1):
+    from aiqa.agents.review import ReviewAgent
+
+    class Echo(MockLLM):
+        def _call(self, task, system, user, payload, temperature):
+            out, a, b = super()._call(task, system, user, payload, temperature)
+            if task == "review.story":
+                crit = payload["story"]["acceptance_criteria"][0]
+                out = {
+                    "findings": [
+                        {
+                            "type": "testability",
+                            "severity": "major",
+                            "evidence": crit,
+                            "text": 'testability: every criterion has an observable, measurable result. "accessible"',
+                        },
+                        {
+                            "type": "scope",
+                            "severity": "major",
+                            "evidence": crit,
+                            "text": "the story describes ONE need. Several features in one story",
+                        },
+                    ]
+                }
+            return out, a, b
+
+    rv = ReviewAgent(Echo()).review(by_title(reqs_v1, "Reporting"))
+    assert not any("every criterion has an observable" in f.text or "ONE need" in f.text for f in rv.findings)
+
+
+def test_numeric_limits_always_get_boundary_values(store, reqs_v1):
+    class NoBva(MockLLM):
+        def _call(self, task, system, user, payload, temperature):
+            out, a, b = super()._call(task, system, user, payload, temperature)
+            if task == "design.plan":
+                out = {"techniques": [{"technique": "atdd", "why": "criteria given"}]}
+            return out, a, b
+
+    pw = by_title(reqs_v1, "Password rules")  # at least 8 and at most 64 characters
+    cases, why = TestDesignAgent(NoBva(), store).design(pw)
+    assert any(c.technique == "boundary_value_analysis" for c in cases)
+    assert any("code rule: numeric limit" in w["why"] for w in why)
+
+
+def test_a_removed_duplicate_hands_its_conditions_to_the_kept_case(reqs_v1):
+    from aiqa.agents.judge import JudgeAgent
+    from aiqa.schemas import TestCase
+
+    r = by_title(reqs_v1, "Password rules")
+    a = TestCase(
+        id="TC-1",
+        req_id=r.id,
+        technique="equivalence_partitioning",
+        title="Password with 7 characters",
+        inputs={"value": 7},
+        expected_result="Password is rejected",
+        condition_ids=["TCO-001"],
+    )
+    b = TestCase(
+        id="TC-2",
+        req_id=r.id,
+        technique="boundary_value_analysis",
+        title="Password with 7 characters",
+        inputs={"value": 7},
+        expected_result="Password is rejected",
+        condition_ids=["TCO-002"],
+    )
+    JudgeAgent(MockLLM()).judge(r, [a, b])
+    assert b.status == "rejected" and set(a.condition_ids) == {"TCO-001", "TCO-002"}
+
+
+def test_evaluation_shows_gate2_per_story(ws):
+    res = evaluate(ws, V1, CATALOG, "full", design_limit=3, max_retries=0)
+    rows = res["gate2_rows"]
+    assert len(rows) == 3 and {"cases", "judge_avg", "removed_duplicates", "other_story"} <= set(rows[0])
+    from aiqa.evaluate import render
+
+    assert "Gate 2 per story" in render(res)

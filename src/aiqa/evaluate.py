@@ -302,6 +302,22 @@ def evaluate(
                         else "vague"
                     )
                     capped[k] = capped.get(k, 0) + 1
+        by_id = {r.id: k for k, r in found.items()}
+        res["gate2_rows"] = [
+            {
+                "story": by_id.get(rid, rid),
+                "title": s.req(rid).title,
+                "passed": bool(s.gate2 and rid in s.gate2.passed_ids),
+                **(s.gate2.details["stories"].get(rid, {}) if s.gate2 else {}),
+                "removed_duplicates": sum(
+                    1 for c in s.cases if c.req_id == rid and any("duplicate of" in n for n in c.judge_notes)
+                ),
+                "other_story": sum(
+                    1 for c in s.cases if c.req_id == rid and any("another story" in n for n in c.judge_notes)
+                ),
+            }
+            for rid in s.approved_ids
+        ]
         res["left_out"] = "; ".join(x.summary for x in s.log if x.action == "time_budget")
         res["minutes"] = round((time.monotonic() - started) / 60, 1)
         res["design"] = {
@@ -420,6 +436,15 @@ def render(res: dict[str, Any]) -> str:
             ]
         lines += [
             f"  {x['story']}: expected {x['expected']}, found {x['found']}" for x in res["design"]["stories"]
+        ]
+        lines += [
+            "  Gate 2 per story (cases kept, judge average, open conditions, removed duplicates, other story):"
+        ]
+        lines += [
+            f"  {g['story']:5} {g['title'][:26]:26} {'pass' if g['passed'] else 'FAIL'}  {g.get('cases', 0)} cases, "
+            f"avg {g.get('judge_avg', 0)}, open {g.get('uncovered_conditions', []) or '-'}, "
+            f"dup {g['removed_duplicates']}, other {g['other_story']}"
+            for g in res.get("gate2_rows", [])
         ]
     if "analysis" in res:
         a = res["analysis"]
