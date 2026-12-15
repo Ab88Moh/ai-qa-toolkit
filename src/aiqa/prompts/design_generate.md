@@ -14,6 +14,9 @@ write only cases for THIS story.
 
 Test conditions (ISTQB test analysis) say WHAT to test; your cases say HOW. Link every case to at least one
 condition id from the input. If "only" is given, write cases only for those criteria, conditions or boundary values (one case per item).
+For a boundary value item, write exactly ONE case per value: put the value into the title and into "inputs" as
+{"value": <number>}, and give the expected result for that side of the limit. Never one general case for several
+values.
 
 - boundary_value_analysis: 2-value BVA, each boundary and its nearest neighbour.
 - decision_table: one case per rule (column) of the full table.

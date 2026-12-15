@@ -276,3 +276,66 @@ def test_evaluation_reports_judge_scores_that_contradict_the_notes(ws):
     d = res["diagnostics"]
     assert d["judge_low_score_without_criticism"] > 0 and d["judge_examples"]
     assert "Diagnostics: missing boundary values" in render(res)
+
+
+# ------------------------------------------------------------------ B1 / B2: boundary values guaranteed
+class GenericBva(MockLLM):
+    """Like qwen2.5:3b in the measured run: answers a boundary request with one general case without any value."""
+
+    def _call(self, task, system, user, payload, temperature):
+        out, a, b = super()._call(task, system, user, payload, temperature)
+        if task == "design.generate" and payload["technique"] == "boundary_value_analysis":
+            out = {
+                "cases": [
+                    {
+                        "title": "Password length boundary value test",
+                        "inputs": {},
+                        "expected_result": "The length is checked",
+                        "steps": [],
+                    }
+                ]
+            }
+        return out, a, b
+
+
+def test_boundary_values_the_model_does_not_write_are_created_by_code(store, reqs_v1):
+    log = []
+    cases, _ = TestDesignAgent(GenericBva(), store, log=log.append).design(
+        by_title(reqs_v1, "Password rules")
+    )
+    code = [c for c in cases if c.rationale.startswith("created by code")]
+    assert 65 in {c.inputs["value"] for c in code}  # the values no other case uses (7, 8, 64 already exist)
+    values = set()
+    for c in cases:
+        values |= {float(n) for n in __import__("re").findall(r"\d+", f"{c.title} {c.inputs}")}
+    assert {7, 8, 64, 65} <= values  # afterwards every boundary value is tested
+    out = next(c for c in code if c.inputs["value"] == 65)
+    assert "not accepted" in out.expected_result and out.technique == "boundary_value_analysis"
+    assert any(x.action == "boundaries_by_code" for x in log)
+
+
+def test_counting_thresholds_get_boundary_values():
+    from aiqa.agents.test_design import boundary_values
+
+    assert boundary_values("Given 5 failed login attempts within 10 minutes, then the account is locked") == [
+        4,
+        5,
+    ]
+    assert boundary_values("Nach 3 Fehlversuchen wird die Karte gesperrt") == [2, 3]
+
+
+def test_a_boundary_request_names_each_value_and_its_side(store, reqs_v1):
+    asked = []
+
+    class Spy(GenericBva):
+        def _call(self, task, system, user, payload, temperature):
+            if (
+                task == "design.generate"
+                and payload["only"]
+                and payload["technique"] == "boundary_value_analysis"
+            ):
+                asked.extend(payload["only"])
+            return super()._call(task, system, user, payload, temperature)
+
+    TestDesignAgent(Spy(), store).design(by_title(reqs_v1, "Password rules"))
+    assert any(q.startswith("boundary value 65 (outside, above 'at most 64')") for q in asked)

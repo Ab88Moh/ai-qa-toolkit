@@ -51,7 +51,10 @@ def test_design_agent_chooses_techniques_by_story(llm, store, reqs_v1):
 
 def test_design_respects_generation_limit(llm, reqs_v1):
     cases, why = TestDesignAgent(llm, None, max_gen_calls=1).design(by_title(reqs_v1, "Password rules"))
-    assert len(why) >= 1 and len({c.technique for c in cases}) == 1
+    by_model = [c for c in cases if not c.rationale.startswith("created by code")]
+    assert (
+        len(why) >= 1 and len({c.technique for c in by_model}) == 1
+    )  # code-made boundary cases cost no call
 
 
 def test_judge_scores_and_flags_duplicates(llm, store, reqs_v1):

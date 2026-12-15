@@ -225,6 +225,14 @@ used as examples or context only if they are about the story's topic (the lockou
 story); every generation call gets the cases already written for the story, with "do not repeat"; and a boundary
 check reads the limits in the criteria (at least / at most / more than / between …) and asks for every missing
 boundary value (2-value BVA).
+
+The evaluation's new diagnostics then showed why boundary values were still missing: the requests were sent (never
+blocked by the call limit), but the 3B model answered them with one general case such as "Password length boundary
+value test" with empty inputs. Since then each request names every value and its side ("65: outside, above 'at
+most 64'"), and **values the model still leaves out are created by code** from the limit (marked "created by code
+(2-value BVA)", scored by the judge like any other case). The boundary check also reads counting thresholds such as
+"after 5 failed attempts" (4 and 5). The same run gave the best review result so far: 85.7 % defect detection and
+Gate 1 decisions 24/24.
 | criteria covered by a test condition (full stage) | 54/54 | – | new in v0.3 |
 | test conditions covered by a test case (full stage) | 55/55 | – | new in v0.3 |
 

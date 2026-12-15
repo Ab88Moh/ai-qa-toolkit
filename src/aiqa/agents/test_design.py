@@ -167,18 +167,11 @@ class TestDesignAgent(ToolAgent):
 
         tools["check_coverage"] = check_coverage
 
-        def check_boundaries() -> dict[str, Any]:
+        def check_boundaries(log: bool = True) -> dict[str, Any]:
             """2-value boundary value analysis (ISTQB 4.2.2): every numeric limit in the criteria needs the boundary
             value and its nearest neighbour on the other side. Lists the values no case uses yet."""
-            seen: set[float] = set()
-            for x in self.cases:
-                seen |= _values(f"{x.title} {x.inputs}")
-            missing = []
-            for k in self.req.acceptance_criteria + self.req.business_rules:
-                for v in boundary_values(k):
-                    if v not in seen and not any(m["value"] == v for m in missing):
-                        missing.append({"value": v, "criterion": k})
-            if missing:  # log only: the evaluation shows what was requested
+            missing = self._missing_boundaries()
+            if missing and log:  # log only: the evaluation shows what was requested
                 self.log(
                     AgentStep(
                         agent=self.name,
@@ -217,6 +210,65 @@ class TestDesignAgent(ToolAgent):
                 )
             )
 
+    def _ensure_boundaries(self, tools: dict[str, Any]) -> None:
+        """2-value BVA for every numeric limit: ask the model once for missing values, then code adds the rest."""
+        bva = "boundary_value_analysis"
+        if bva in self.techniques:
+            missing = self.call(tools, "check_boundaries", why="Each limit needs both boundary values.")[
+                "missing"
+            ]
+            if missing:
+                only = [
+                    f"boundary value {_fmt(m['value'])} ({m['label']}) for: {m['criterion']}" for m in missing
+                ]
+                self.call(
+                    tools, f"gen_{bva}", {"only": only}, "Add the missing boundary values (2-value BVA)."
+                )
+                still = self._missing_boundaries()
+                if still:  # the model wrote general cases without values: code adds the exact boundary cases
+                    self._code_boundaries(still)
+
+    def _missing_boundaries(self) -> list[dict[str, Any]]:
+        seen: set[float] = set()
+        for x in self.cases:
+            seen |= _values(f"{x.title} {x.inputs}")
+        missing: list[dict[str, Any]] = []
+        for k in self.req.acceptance_criteria + self.req.business_rules:
+            for p in boundary_points(k):
+                if p["value"] not in seen and not any(m["value"] == p["value"] for m in missing):
+                    missing.append({**p, "criterion": k})
+        return missing
+
+    def _code_boundaries(self, missing: list[dict[str, Any]]) -> None:
+        """Boundary values the model did not write: code creates them from the limit (the judge scores them)."""
+        raw = []
+        for m in missing:
+            v, crit = _fmt(m["value"]), m["criterion"]
+            if m["inside"]:
+                expected = f"For {v}: {crit}"
+            elif m["label"].startswith("outside"):
+                expected = f"{v} is outside the limit in '{crit}': the value is not accepted"
+            else:
+                expected = f"For {v} the rule does not apply ({m['label']}): {crit}"
+            raw.append(
+                {
+                    "title": f"Boundary {v} ({m['label']})"[:120],
+                    "inputs": {"value": m["value"]},
+                    "steps": [{"action": f"Use the value {v}", "expected": expected}],
+                    "expected_result": expected,
+                    "priority": "high",
+                    "rationale": "created by code (2-value BVA): the model did not write this boundary value",
+                }
+            )
+        self._add("boundary_value_analysis", raw)
+        self.log(
+            AgentStep(
+                agent=self.name,
+                action="boundaries_by_code",
+                summary=f"{self.req.id}: " + ", ".join(_fmt(m["value"]) for m in missing),
+            )
+        )
+
     def _link(self, x: dict[str, Any]) -> list[str]:
         """The conditions a case covers: the model's choice if valid, otherwise the closest condition (code)."""
         if not self.conditions:
@@ -251,6 +303,7 @@ class TestDesignAgent(ToolAgent):
                 {"story_id": req.id, "task": "design test cases"},
                 extra={"story": req.model_dump(include=STORY_FIELDS), "techniques": self.techniques},
             )
+            self._ensure_boundaries(self.tools())  # guardrail: boundary values also when the model decides
         why = [{"tool": h["action"], "why": h.get("why", "")} for h in hist if h["action"].startswith("gen_")]
         return self.cases, why
 
@@ -310,16 +363,7 @@ class TestDesignAgent(ToolAgent):
         if gaps and "atdd" in self.techniques:
             self.call(tools, "gen_atdd", {"only": gaps}, "Close coverage gaps with acceptance tests.")
             self.call(tools, "check_coverage", why="Re-check after closing gaps.")
-        bva = "boundary_value_analysis"
-        if bva in self.techniques:
-            missing = self.call(tools, "check_boundaries", why="Each limit needs both boundary values.")[
-                "missing"
-            ]
-            if missing:
-                only = [f"boundary value {_fmt(m['value'])} for: {m['criterion']}" for m in missing]
-                self.call(
-                    tools, f"gen_{bva}", {"only": only}, "Add the missing boundary values (2-value BVA)."
-                )
+        self._ensure_boundaries(tools)
         return self.history
 
 
@@ -346,14 +390,18 @@ _ABOVE = re.compile(rf"\b(?:more than|over|exceeds?|above|mehr als|über)\s+{_NU
 _BELOW = re.compile(
     rf"\b(?:less than|fewer than|below|under|weniger als|unter)\s+{_NUM}", re.I
 )  # N not, N-step
+_COUNT = re.compile(
+    rf"\b{_NUM}\s+(?:[a-zäöüß-]+\s+){{0,2}}(?:attempts?|tries|retries|versuche?n?|fehlversuche?n?|anmeldeversuche?n?)\b",
+    re.I,
+)
 _RANGE = re.compile(
     rf"\b(?:between|from|zwischen|von)\s+{_NUM}\s*\S{{0,4}}\s+(?:and|to|und|bis)\s+{_NUM}", re.I
 )
 
 
-def boundary_values(criterion: str) -> list[float]:
-    """Boundary values for 2-value BVA from the limits written in one criterion. The step is the precision of the
-    number (0.01 for 0,01 or for amounts in EUR, otherwise 1)."""
+def boundary_points(criterion: str) -> list[dict[str, Any]]:
+    """2-value BVA points of the limits in one criterion: value, whether it is inside the limit (or meets the
+    condition), and a label for the request. The step is the precision of the number (0.01 for 0,01 or EUR, else 1)."""
 
     def num(s: str) -> float:
         return float(s.replace(",", "."))
@@ -363,17 +411,43 @@ def boundary_values(criterion: str) -> list[float]:
             return 10 ** -len(re.split(r"[.,]", s)[1])
         return 0.01 if re.search(rf"{re.escape(s)}\s*(EUR|€)", criterion) else 1.0
 
-    out: list[float] = []
+    out: list[dict[str, Any]] = []
+
+    def add(v: float, inside: bool, label: str) -> None:
+        v = round(v, 2)
+        if v >= 0 and not any(p["value"] == v for p in out):
+            out.append({"value": v, "inside": inside, "label": label})
+
     for m in _RANGE.finditer(criterion):
         a, b = m.group(1), m.group(2)
-        out += [num(a) - step(a), num(a), num(b), num(b) + step(b)]
+        lim = m.group(0).strip()
+        add(num(a) - step(a), False, f"outside, below '{lim}'")
+        add(num(a), True, f"inside '{lim}'")
+        add(num(b), True, f"inside '{lim}'")
+        add(num(b) + step(b), False, f"outside, above '{lim}'")
     rest = _RANGE.sub(" ", criterion)
     for m in _LOWER.finditer(rest):
-        out += [num(m.group(1)) - step(m.group(1)), num(m.group(1))]
+        n, lim = m.group(1), m.group(0).strip()
+        add(num(n) - step(n), False, f"outside, below '{lim}'")
+        add(num(n), True, f"inside '{lim}'")
     for m in _UPPER.finditer(rest):
-        out += [num(m.group(1)), num(m.group(1)) + step(m.group(1))]
+        n, lim = m.group(1), m.group(0).strip()
+        add(num(n), True, f"inside '{lim}'")
+        add(num(n) + step(n), False, f"outside, above '{lim}'")
     for m in _ABOVE.finditer(rest):
-        out += [num(m.group(1)), num(m.group(1)) + step(m.group(1))]
+        n, lim = m.group(1), m.group(0).strip()
+        add(num(n), False, f"condition '{lim}' not met")
+        add(num(n) + step(n), True, f"condition '{lim}' met")
     for m in _BELOW.finditer(rest):
-        out += [num(m.group(1)) - step(m.group(1)), num(m.group(1))]
-    return list(dict.fromkeys(round(v, 2) for v in out if v >= 0))
+        n, lim = m.group(1), m.group(0).strip()
+        add(num(n) - step(n), True, f"condition '{lim}' met")
+        add(num(n), False, f"condition '{lim}' not met")
+    for m in _COUNT.finditer(rest):  # "after 3 failed attempts": 2 does not trigger the rule, 3 does
+        n, lim = m.group(1), m.group(0).strip()
+        add(num(n) - 1, False, f"threshold '{lim}' not reached")
+        add(num(n), True, f"threshold '{lim}' reached")
+    return out
+
+
+def boundary_values(criterion: str) -> list[float]:
+    return [p["value"] for p in boundary_points(criterion)]

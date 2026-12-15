@@ -305,7 +305,9 @@ def evaluate(
         gen_scores = [c.judge_score for c in generated if c.judge_score is not None]
         by_key = {r.id: k for k, r in found.items()}
         # diagnostics: why are boundary values missing, and does the judge contradict its own notes?
-        log = [x for x in s.log if x.action in ("boundaries_missing", "generation_blocked")]
+        log = [
+            x for x in s.log if x.action in ("boundaries_missing", "generation_blocked", "boundaries_by_code")
+        ]
         diag = []
         for row in gen_rows:
             miss = [b for b in row["expected"] if b not in row["found"]]
@@ -320,6 +322,11 @@ def evaluate(
                         x.summary.split(": ", 1)[1]
                         for x in log
                         if x.action == "boundaries_missing" and x.summary.startswith(f"{rid}:")
+                    ],
+                    "by_code": [
+                        x.summary.split(": ", 1)[1]
+                        for x in log
+                        if x.action == "boundaries_by_code" and x.summary.startswith(f"{rid}:")
                     ],
                     "blocked": [
                         x.summary.split(": ", 1)[1]
@@ -528,6 +535,7 @@ def render(res: dict[str, Any]) -> str:
             lines.append(f"  {x['story']}: missing {x['missing']}")
             lines.append(f"        boundary check requested: {x['requested'] or 'nothing'}")
             lines.append(f"        generation blocked by the call limit: {x['blocked'] or 'no'}")
+            lines.append(f"        created by code: {x.get('by_code') or 'nothing'}")
             lines += [f"        BVA case: {c}" for c in x["bva_cases"]] or ["        BVA case: none"]
         lines.append(
             f"  judge: {d['judge_low_score_without_criticism']} cases scored 2 or lower although no note criticises them"
