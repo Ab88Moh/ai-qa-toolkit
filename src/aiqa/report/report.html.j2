@@ -51,9 +51,9 @@ table{border-collapse:collapse;width:100%;font-size:13px}th{text-align:left;bord
 {% for t in r.traceability %}<tr><td>{{ t.req_id }} {{ t.title }}</td><td>{{ 'override' if t.override else ('yes' if t.approved else 'no') }}</td><td>{% for k in t.conditions %}{{ k.id }} {{ k.title }} → {{ k.cases|join(', ') or 'none' }}<br>{% else %}{{ t.cases|join(', ') or '—' }}{% endfor %}</td><td>{{ (t.suspect + t.obsolete + t.suspect_conditions)|join(', ') }}</td></tr>{% endfor %}</table>
 
 <h2>6 · Quality of generated tests</h2>
-<p>Kept {{ r.metrics.cases_kept }} · edited {{ r.metrics.cases_edited }} · rejected {{ r.metrics.cases_rejected }} · retries {{ r.metrics.retries }} · ungrounded {{ r.metrics.ungrounded }}</p>
-<table><tr><th>ID</th><th>Conditions</th><th>Technique</th><th>Title</th><th>Expected result</th><th>Judge</th></tr>
-{% for c in cases %}<tr><td>{{ c.id }}</td><td>{{ c.condition_ids|join(', ') }}</td><td>{{ c.technique }}</td><td>{{ c.title }}</td><td>{{ c.expected_result }}</td><td>{{ c.judge_score }}</td></tr>{% endfor %}</table>
+<p>Kept {{ r.metrics.cases_kept }} (positive {{ r.metrics.positive_cases }} · negative {{ r.metrics.negative_cases }}) · edited {{ r.metrics.cases_edited }} · rejected {{ r.metrics.cases_rejected }} · retries {{ r.metrics.retries }} · ungrounded {{ r.metrics.ungrounded }} · without pre- or postcondition {{ r.metrics.cases_without_pre_or_post }} · test conditions with a negative case {{ r.metrics.conditions_with_negative }}</p>
+<table><tr>{% for h in rows[0].keys() if rows %}<th>{{ h }}</th>{% endfor %}</tr>
+{% for x in rows %}<tr>{% for v in x.values() %}<td>{{ (v if v is not none else '')|string|replace('\n', '<br>'|safe) }}</td>{% endfor %}</tr>{% endfor %}</table>
 
 <h2>7 · Tool selection</h2>
 {% if r.tool_selection and r.tool_selection.comparison is defined and not r.tool_selection.comparison %}<p class="warn">{{ r.tool_selection.explanation }}</p>

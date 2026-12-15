@@ -11,14 +11,78 @@ from typing import Any
 
 from jinja2 import Environment, PackageLoader, select_autoescape
 from openpyxl import Workbook
-from openpyxl.styles import Font
+from openpyxl.styles import Alignment, Font
 
+from .. import checks
 from ..config import Settings
 from ..llm import LLM
 from ..schemas import now
 from ..state import RunState
 
 LIVE = ("kept", "edited", "proposed")
+
+
+TC_COLUMNS = (
+    "TC_ID",
+    "TC_Type",
+    "TC_Status",
+    "Title",
+    "Description",
+    "Precondition",
+    "Action",
+    "Expected result",
+    "Postcondition",
+    "Story ID",
+    "Test condition IDs",
+    "Technique",
+    "Priority",
+    "Judge score",
+)
+
+
+def export_cases(s: RunState) -> list:
+    """Every case a person may need to see: live ones, and rejected or obsolete ones as 'invalid'. Duplicates
+    removed by the code check are left out (they repeat another case of the list)."""
+    return [
+        c
+        for c in s.cases
+        if c.status in LIVE
+        or c.status in ("suspect", "obsolete")
+        or (c.status == "rejected" and not any("duplicate of" in n for n in c.judge_notes))
+    ]
+
+
+def tc_row(c) -> dict[str, Any]:
+    """One test case as a row of the test case list (ISTQB: preconditions, actions, expected results, postconditions)."""
+    status = "invalid" if c.status in ("rejected", "obsolete") else c.tc_status
+    objective = c.objective or c.rationale
+    if c.status == "suspect":
+        objective = f"[re-check: the story changed] {objective}"
+    data = ", ".join(f"{k} = {v}" for k, v in c.inputs.items())
+    actions = [f"{i + 1}. {st.action}" for i, st in enumerate(c.steps)] or ["1. " + c.title]
+    if data:
+        actions.append(f"Test data: {data}")
+    expected = c.expected_result
+    if len(c.steps) > 1:
+        expected = (
+            "\n".join(f"{i + 1}. {st.expected}" for i, st in enumerate(c.steps)) + f"\nOverall: {expected}"
+        )
+    return {
+        "TC_ID": c.id,
+        "TC_Type": c.test_type,
+        "TC_Status": status,
+        "Title": c.title,
+        "Description": objective,
+        "Precondition": "\n".join(c.preconditions),
+        "Action": "\n".join(actions),
+        "Expected result": expected,
+        "Postcondition": "\n".join(c.postconditions),
+        "Story ID": c.req_id,
+        "Test condition IDs": ", ".join(c.condition_ids),
+        "Technique": c.technique,
+        "Priority": c.priority,
+        "Judge score": c.judge_score,
+    }
 
 
 def traceability(s: RunState) -> list[dict[str, Any]]:
@@ -100,7 +164,13 @@ def metrics(s: RunState, settings: Settings) -> dict[str, Any]:
         for n in c.judge_notes:
             if n.startswith("code check:"):
                 capped[
-                    "another story" if "another story" in n else "duplicate" if "duplicate" in n else "vague"
+                    "another story"
+                    if "another story" in n
+                    else "duplicate"
+                    if "duplicate" in n
+                    else "incomplete"
+                    if "no precondition" in n or "no postcondition" in n
+                    else "vague"
                 ] += 1
     rule_vague = sum(1 for rv in s.reviews.values() for f in rv.findings if "(rule check)" in f.text)
     return {
@@ -129,6 +199,18 @@ def metrics(s: RunState, settings: Settings) -> dict[str, Any]:
         "story_condition_coverage": len(with_conditions) / len(approved) if approved else 0.0,
         "condition_coverage": (len(conds) - len(open_conditions)) / len(conds) if conds else 0.0,
         "open_conditions": open_conditions,
+        "negative_cases": sum(c.test_type == "negative" for c in live),
+        "positive_cases": sum(c.test_type == "positive" for c in live),
+        "conditions_with_negative": sum(
+            1 for k in conds if any(k.id in c.condition_ids and c.test_type == "negative" for c in live)
+        ),
+        "conditions_needing_negative": [
+            k.id
+            for k in conds
+            if checks.has_invalid_side(" ".join([k.title, *k.criteria]))
+            and not any(k.id in c.condition_ids and c.test_type == "negative" for c in live)
+        ],
+        "cases_without_pre_or_post": sum(1 for c in live if not c.preconditions or not c.postconditions),
         "cases_total": len(s.cases),
         "cases_kept": len(live),
         "cases_edited": sum(c.status == "edited" for c in s.cases),
@@ -200,6 +282,16 @@ def code_risks(m: dict[str, Any], s: RunState) -> list[str]:
         )
     if m["coverage"] < 1:
         r.append("Some approved stories have no kept test case.")
+    if m.get("conditions_needing_negative"):
+        r.append(
+            "Test conditions that can be violated but have no negative test case: "
+            + ", ".join(m["conditions_needing_negative"])
+            + "."
+        )
+    if m.get("cases_without_pre_or_post"):
+        r.append(
+            f"{m['cases_without_pre_or_post']} kept test cases have no precondition or no postcondition."
+        )
     if m["open_conditions"]:
         r.append(f"Test conditions without a kept test case: {', '.join(m['open_conditions'])}.")
     if m["conditions_total"] and m["story_condition_coverage"] < 1:
@@ -289,35 +381,11 @@ def export(s: RunState, out_dir: str | Path) -> dict[str, Path]:
     d = Path(out_dir) / s.run_id
     d.mkdir(parents=True, exist_ok=True)
     files: dict[str, Path] = {}
-    cases = [c for c in s.cases if c.status in LIVE]
-    cols = [
-        "id",
-        "req_id",
-        "condition_ids",
-        "technique",
-        "title",
-        "preconditions",
-        "inputs",
-        "steps",
-        "expected_result",
-        "priority",
-        "lang",
-        "status",
-        "judge_score",
-        "rationale",
-        "sources",
-    ]
+    cases = export_cases(s)
+    cols = list(TC_COLUMNS)
 
     def row(c) -> list[Any]:
-        x = c.model_dump(mode="json")
-        x["preconditions"] = "\n".join(x["preconditions"])
-        x["steps"] = "\n".join(
-            f"{i + 1}. {st['action']} → {st['expected']}" for i, st in enumerate(x["steps"])
-        )
-        x["inputs"] = json.dumps(x["inputs"], ensure_ascii=False)
-        x["sources"] = ", ".join(x["sources"])
-        x["condition_ids"] = ", ".join(x["condition_ids"])
-        return [x[k] for k in cols]
+        return list(tc_row(c).values())
 
     wb = Workbook()
     ws = wb.active
@@ -327,6 +395,13 @@ def export(s: RunState, out_dir: str | Path) -> dict[str, Path]:
         cell.font = Font(bold=True)
     for c in cases:
         ws.append(row(c))
+    for col, width in zip(
+        "ABCDEFGHIJKLMN", (16, 10, 18, 34, 44, 36, 50, 44, 36, 10, 16, 22, 9, 9), strict=True
+    ):
+        ws.column_dimensions[col].width = width
+    for r in ws.iter_rows(min_row=2):
+        for cell in r:
+            cell.alignment = Alignment(wrap_text=True, vertical="top")
     tc = wb.create_sheet("Test conditions")
     tc.append(["id", "title", "stories", "priority", "reason", "status", "techniques", "test cases", "notes"])
     for k in conditions_table(s):
@@ -377,7 +452,12 @@ def export(s: RunState, out_dir: str | Path) -> dict[str, Path]:
         w.writerows(row(c) for c in cases)
     files["json"] = d / "test_cases.json"
     files["json"].write_text(
-        json.dumps([c.model_dump(mode="json") for c in cases], indent=1, ensure_ascii=False), "utf-8"
+        json.dumps(
+            [{**c.model_dump(mode="json"), "tc_status": tc_row(c)["TC_Status"]} for c in cases],
+            indent=1,
+            ensure_ascii=False,
+        ),
+        "utf-8",
     )
     if s.report:
         files["report_json"] = d / "report.json"
@@ -388,7 +468,7 @@ def export(s: RunState, out_dir: str | Path) -> dict[str, Path]:
             loader=PackageLoader("aiqa", "report"), autoescape=select_autoescape(["html", "j2"])
         )
         html = env.get_template("report.html.j2").render(
-            r=s.report, reqs={r.id: r for r in s.requirements}, cases=cases
+            r=s.report, reqs={r.id: r for r in s.requirements}, cases=cases, rows=[tc_row(c) for c in cases]
         )
         files["html"] = d / "report.html"
         files["html"].write_text(html, "utf-8")

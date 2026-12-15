@@ -140,8 +140,18 @@ def gate2_action(
     c = next(c for c in s.cases if c.id == case_id)
     if action == "edit":
         for k, v in (edits or {}).items():
-            if k in ("title", "expected_result", "priority"):
+            if k in ("title", "objective", "expected_result", "priority"):
                 setattr(c, k, v)
+            elif k in ("preconditions", "postconditions"):
+                setattr(c, k, [x.strip() for x in (v.splitlines() if isinstance(v, str) else v) if x.strip()])
+            elif k == "test_type" and v in ("positive", "negative"):
+                c.test_type = v
+            elif k == "tc_status":
+                from .schemas import TC_STATUSES
+
+                if v not in TC_STATUSES:
+                    raise DecisionError(f"TC_Status must be one of {TC_STATUSES}")
+                c.tc_status = v
         c.status = "edited"
     elif action in ("keep", "reject"):
         c.status = "kept" if action == "keep" else "rejected"

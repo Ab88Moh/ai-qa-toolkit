@@ -144,7 +144,19 @@ def test_removed_conditions_get_no_cases_and_report_has_three_levels(ws):
     files = ws.export(s)
     wb = openpyxl.load_workbook(files["xlsx"])
     assert wb.sheetnames == ["Test cases", "Test conditions", "Traceability"]
-    assert wb["Test cases"]["C1"].value == "condition_ids"
+    head = [c.value for c in wb["Test cases"][1]]
+    assert head[:9] == [
+        "TC_ID",
+        "TC_Type",
+        "TC_Status",
+        "Title",
+        "Description",
+        "Precondition",
+        "Action",
+        "Expected result",
+        "Postcondition",
+    ]
+    assert "Test condition IDs" in head and "Story ID" in head
     html = files["html"].read_text()
     assert "Test analysis (test conditions)" in html and "Story → test condition → test case" in html
 

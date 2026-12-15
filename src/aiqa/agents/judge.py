@@ -66,6 +66,9 @@ class JudgeAgent(ToolAgent):
                     "id": c.id,
                     "technique": c.technique,
                     "title": c.title,
+                    "test_type": c.test_type,
+                    "preconditions": c.preconditions,
+                    "postconditions": c.postconditions,
                     "inputs": c.inputs,
                     "steps": [s.model_dump() for s in c.steps],
                     "expected_result": c.expected_result,
@@ -104,14 +107,24 @@ class JudgeAgent(ToolAgent):
         def code_checks() -> dict[str, int]:
             """Safety net after the LLM: rules that reliably detect weak cases lower the score."""
             own = self.req.text()
-            counts = {"vague": 0, "other_story": 0, "duplicate": 0}
+            counts = {"vague": 0, "other_story": 0, "duplicate": 0, "incomplete": 0}
             earlier = [(x.id, f"{x.title} {x.inputs} {x.expected_result}") for x in self.existing]
             for c in self.cases:
+                gaps = [
+                    n
+                    for n, v in (("precondition", c.preconditions), ("postcondition", c.postconditions))
+                    if not v
+                ]
+                if gaps:  # an ISTQB test case has both; without them it cannot be executed or checked
+                    cap(c, 4.0, f"no {' and no '.join(gaps)}")
+                    counts["incomplete"] += 1
                 reason = checks.vague_expected(c.expected_result)
                 if reason:
                     cap(c, 3.0, reason)
                     counts["vague"] += 1
-                case_text = f"{c.title} {' '.join(c.preconditions)} {c.expected_result}"
+                # title and expected result say what a case tests; preconditions are often generic setup
+                # ("customer is logged in") that would point to unrelated stories
+                case_text = f"{c.title} {c.expected_result}"
                 rid = checks.other_story(case_text, c.expected_result, own, self.others)
                 if rid:
                     cap(c, 2.0, f"belongs to another story? ({rid})")

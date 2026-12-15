@@ -562,11 +562,16 @@ def page_gate2() -> None:
             {
                 "decision": "keep" if (c.judge_score or 0) >= S.gates.gate2_min_judge else "reject",
                 "id": c.id,
+                "type": c.test_type,
                 "condition": ", ".join(f"{x} {titles.get(x, '')[:40]}" for x in c.condition_ids),
                 "story": c.req_id,
                 "technique": c.technique,
                 "title": c.title,
+                "objective": c.objective,
+                "precondition": "\n".join(c.preconditions),
+                "action": "\n".join(f"{i + 1}. {st.action}" for i, st in enumerate(c.steps)),
                 "expected_result": c.expected_result,
+                "postcondition": "\n".join(c.postconditions),
                 "judge": c.judge_score,
                 "notes": "; ".join(c.judge_notes),
                 "why": c.rationale,
@@ -581,8 +586,11 @@ def page_gate2() -> None:
         df,
         hide_index=True,
         width="stretch",
-        disabled=["id", "condition", "story", "technique", "judge", "notes", "why"],
-        column_config={"decision": st.column_config.SelectboxColumn(options=["keep", "edit", "reject"])},
+        disabled=["id", "condition", "story", "technique", "action", "judge", "notes", "why"],
+        column_config={
+            "decision": st.column_config.SelectboxColumn(options=["keep", "edit", "reject"]),
+            "type": st.column_config.SelectboxColumn(options=["positive", "negative"]),
+        },
         key="g2editor",
     )
     rid = st.selectbox("Request a new design round for story", [""] + s.approved_ids)
@@ -593,13 +601,22 @@ def page_gate2() -> None:
     if not s.gate2_decided and st.button("Apply decisions and finish Gate 2", type="primary"):
         orig = df.set_index("id")
         for _, row in edited.iterrows():
-            changed = (
-                row["title"] != orig.loc[row["id"], "title"]
-                or row["expected_result"] != orig.loc[row["id"], "expected_result"]
-            )
+            fields = ("title", "objective", "precondition", "expected_result", "postcondition", "type")
+            o = orig.loc[row["id"]]
+            changed = any(str(row[f] or "") != str(o[f] or "") for f in fields)
             action = "edit" if changed and row["decision"] != "reject" else row["decision"]
             D.gate2_action(
-                s, row["id"], action, {"title": row["title"], "expected_result": row["expected_result"]}
+                s,
+                row["id"],
+                action,
+                {
+                    "title": row["title"],
+                    "objective": row["objective"],
+                    "preconditions": str(row["precondition"] or ""),
+                    "expected_result": row["expected_result"],
+                    "postconditions": str(row["postcondition"] or ""),
+                    "test_type": row["type"],
+                },
             )
         D.gate2_done(s, S.gates.gate2_min_judge)
         s.save(W.data)

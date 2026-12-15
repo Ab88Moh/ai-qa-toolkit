@@ -182,6 +182,29 @@ class TestDesignAgent(ToolAgent):
             return {"missing": missing}
 
         tools["check_boundaries"] = check_boundaries
+
+        def check_negative() -> dict[str, Any]:
+            """Every test condition that can be violated needs at least one negative case (invalid input, violated
+            rule, invalid transition). Without conditions, every criterion that can be violated counts."""
+            items = (
+                [(c.id, " ".join([c.title, *c.criteria])) for c in self.conditions]
+                if self.conditions
+                else [(k, k) for k in self.req.acceptance_criteria + self.req.business_rules]
+            )
+            missing = []
+            for key, text in items:
+                if not checks.has_invalid_side(text):
+                    continue
+                linked = [
+                    x
+                    for x in self.cases
+                    if (key in x.condition_ids) or (not self.conditions and _covers_text(x, text))
+                ]
+                if not any(x.test_type == "negative" for x in linked):
+                    missing.append({"key": key, "text": text})
+            return {"missing": missing}
+
+        tools["check_negative"] = check_negative
         return tools
 
     def _add(self, technique: str, raw: list[dict[str, Any]]) -> None:
@@ -198,7 +221,14 @@ class TestDesignAgent(ToolAgent):
                     req_id=self.req.id,
                     technique=technique,
                     title=str(x.get("title", ""))[:120],
-                    preconditions=list(x.get("preconditions", [])),
+                    preconditions=[str(v) for v in x.get("preconditions", []) if str(v).strip()],
+                    postconditions=[str(v) for v in x.get("postconditions", []) if str(v).strip()],
+                    objective=str(x.get("objective", ""))[:300],
+                    test_type=(
+                        x["test_type"]
+                        if x.get("test_type") in ("positive", "negative")
+                        else checks.test_type(str(x.get("title", "")), str(x["expected_result"]))
+                    ),
                     inputs=dict(x.get("inputs", {})),
                     steps=[TestStep(**s) for s in x.get("steps", []) if "action" in s and "expected" in s],
                     expected_result=str(x["expected_result"]),
@@ -207,6 +237,30 @@ class TestDesignAgent(ToolAgent):
                     rationale=str(x.get("rationale", "")),
                     sources=list(x.get("sources", [])),
                     condition_ids=self._link(x),
+                )
+            )
+
+    def _ensure_negative(self, tools: dict[str, Any]) -> None:
+        """Ask once for a negative case per condition that has none; what is still missing is reported."""
+        missing = self.call(
+            tools, "check_negative", why="Each condition that can be violated needs a negative case."
+        )["missing"]
+        if not missing:
+            return
+        tech = "equivalence_partitioning" if "equivalence_partitioning" in self.techniques else "atdd"
+        if tech not in self.techniques:
+            return
+        only = [f"negative case for {m['key']}: {m['text'][:160]}" for m in missing]
+        self.call(
+            tools, f"gen_{tech}", {"only": only}, "Add negative cases (invalid input or violated rule)."
+        )
+        still = tools["check_negative"]()["missing"]
+        if still:  # log only: the report and the evaluation show conditions without a negative case
+            self.log(
+                AgentStep(
+                    agent=self.name,
+                    action="negative_missing",
+                    summary=f"{self.req.id}: " + ", ".join(m["key"] for m in still)[:200],
                 )
             )
 
@@ -258,6 +312,16 @@ class TestDesignAgent(ToolAgent):
                     "expected_result": expected,
                     "priority": "high",
                     "rationale": "created by code (2-value BVA): the model did not write this boundary value",
+                    "test_type": "positive" if m["inside"] else "negative",
+                    "objective": f"Checks the boundary value {v} ({m['label']}) of: {crit}"[:300],
+                    "preconditions": [
+                        f"The story '{self.req.title}' is implemented and the test data is reset"
+                    ],
+                    "postconditions": (
+                        ["The input is processed as in the expected result"]
+                        if m["inside"]
+                        else ["The input is not stored or processed; the state is unchanged"]
+                    ),
                 }
             )
         self._add("boundary_value_analysis", raw)
@@ -277,10 +341,11 @@ class TestDesignAgent(ToolAgent):
         given = [str(c) for c in x.get("condition_ids", []) or [] if str(c) in valid]
         if given:
             return list(dict.fromkeys(given))
+        # what the case tests: title, steps and expected result (preconditions are often generic setup such as
+        # "customer is logged in", which would pull every case to the condition that mentions the customer)
         text = " ".join(
             [str(x.get("title", "")), str(x.get("expected_result", "")), str(x.get("rationale", ""))]
             + [str(s.get("action", "")) for s in x.get("steps", []) if isinstance(s, dict)]
-            + [str(p) for p in x.get("preconditions", [])]
         )
         best = max(self.conditions, key=lambda c: checks.overlap(" ".join([c.title, *c.criteria]), text))
         return [best.id]
@@ -303,7 +368,11 @@ class TestDesignAgent(ToolAgent):
                 {"story_id": req.id, "task": "design test cases"},
                 extra={"story": req.model_dump(include=STORY_FIELDS), "techniques": self.techniques},
             )
-            self._ensure_boundaries(self.tools())  # guardrail: boundary values also when the model decides
+            tools = self.tools()
+            self._ensure_boundaries(
+                tools
+            )  # guardrails: boundary values and negative cases also when the model decides
+            self._ensure_negative(tools)
         why = [{"tool": h["action"], "why": h.get("why", "")} for h in hist if h["action"].startswith("gen_")]
         return self.cases, why
 
@@ -364,6 +433,7 @@ class TestDesignAgent(ToolAgent):
             self.call(tools, "gen_atdd", {"only": gaps}, "Close coverage gaps with acceptance tests.")
             self.call(tools, "check_coverage", why="Re-check after closing gaps.")
         self._ensure_boundaries(tools)
+        self._ensure_negative(tools)
         return self.history
 
 
@@ -451,3 +521,7 @@ def boundary_points(criterion: str) -> list[dict[str, Any]]:
 
 def boundary_values(criterion: str) -> list[float]:
     return [p["value"] for p in boundary_points(criterion)]
+
+
+def _covers_text(case: TestCase, text: str) -> bool:
+    return checks.overlap(text, f"{case.title} {case.expected_result} {case.rationale}") >= 0.5

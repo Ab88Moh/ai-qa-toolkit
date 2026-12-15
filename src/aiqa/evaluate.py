@@ -361,6 +361,14 @@ def evaluate(
             "boundary_coverage": gen_bounds,
             "stories": gen_rows,
             "conditions_with_cases": len({cid for c in generated for cid in c.condition_ids}),
+            "negative": sum(c.test_type == "negative" for c in generated),
+            "conditions_with_negative": len(
+                {cid for c in generated if c.test_type == "negative" for cid in c.condition_ids}
+            ),
+            "without_pre_or_post": sum(1 for c in generated if not c.preconditions or not c.postconditions),
+            "negative_missing": list(
+                dict.fromkeys(x.summary for x in s.log if x.action == "negative_missing")
+            ),
             "lowest_scored": [
                 {
                     "story": by_key.get(c.req_id, c.req_id),
@@ -383,6 +391,8 @@ def evaluate(
                         if "another story" in n
                         else "duplicate"
                         if "duplicate" in n
+                        else "incomplete"
+                        if "no precondition" in n or "no postcondition" in n
                         else "vague"
                     )
                     capped[k] = capped.get(k, 0) + 1
@@ -521,6 +531,13 @@ def render(res: dict[str, Any]) -> str:
             f"Test design as generated (before the Gate 2 decisions): {g['cases']} cases, judge average "
             f"{g['judge_average']}, boundary values {g['boundary_coverage']}, conditions with a case "
             f"{g['conditions_with_cases']}",
+            f"  negative cases {g['negative']} of {g['cases']}; conditions with a negative case "
+            f"{g['conditions_with_negative']}; cases without precondition or postcondition {g['without_pre_or_post']}"
+            + (
+                f"; still without a negative case: {'; '.join(g['negative_missing'])}"
+                if g["negative_missing"]
+                else ""
+            ),
         ]
         lines += [f"  {x['story']}: expected {x['expected']}, generated {x['found']}" for x in g["stories"]]
         lines += ["  lowest-scored cases and the judge's reasons:"]

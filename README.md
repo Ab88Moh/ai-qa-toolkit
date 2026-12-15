@@ -109,6 +109,33 @@ Every agent call is logged (agent, tool, reason, time, tokens), visible on the *
 
 The quality judge scores all test cases of a story in one call; cases missing from the answer are scored one by one. Sections of a PDF without any requirement wording are skipped without an LLM call. Unknown tools are reported back to the model, never executed, and every loop has a step limit.
 
+### The test case list (output of test design)
+
+`test_cases.xlsx` (sheet *Test cases*), `test_cases.csv` and the report contain one row per test case. Each row is
+a complete ISTQB test case: preconditions, actions (with test data), expected result and postconditions.
+
+| Column | Content |
+|---|---|
+| TC_ID | e.g. `TC-REQ-002-07` |
+| TC_Type | **positive** (valid input, rule fulfilled) or **negative** (invalid input, violated rule or limit, invalid transition) |
+| TC_Status | **specified** (designed and approved at Gate 2; set by the toolkit) · **not yet implemented** (approved, no test script yet) · **implemented** (script exists) · **productive** (in the regular regression suite) · **invalid** (rejected at Gate 2, or obsolete after a new requirements version) |
+| Title | short name of the case |
+| Description | the test objective: what the case checks and why |
+| Precondition | state before the test, one per line |
+| Action | numbered steps, then the test data (e.g. `value = 65`) |
+| Expected result | the overall expected result (with the expected result per step when there are several steps) |
+| Postcondition | state after the test, e.g. "account remains locked for 15 minutes" |
+| Story ID, Test condition IDs, Technique, Priority, Judge score | traceability story → condition → case, and the quality score |
+
+How completeness is ensured:
+* **Negative cases**: the generator is told to write positive and negative cases (invalid partitions, decision table
+  rules that lead to a rejection, invalid transitions). A code check makes sure every test condition that can be
+  violated (a limit, a rule, an if/then, a must) has at least one negative case; missing ones are requested once,
+  and conditions still without one are listed in the report's risks. Boundary values outside a limit are negative.
+* **Pre- and postconditions**: the judge caps a case without a precondition or without a postcondition at 4 of 5.
+* **Status**: the toolkit sets *specified* for approved cases and *invalid* for rejected or obsolete ones; the
+  later states are set by a person (in Excel or at Gate 2) when the tests are scripted and run.
+
 ### Code checks around the AI (hybrid approach)
 
 A first run with a small real model (qwen2.5:3b) showed typical weaknesses: a vague story passed review because the

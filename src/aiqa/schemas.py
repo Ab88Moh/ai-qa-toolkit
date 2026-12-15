@@ -107,17 +107,26 @@ class TestStep(BaseModel):
     expected: str
 
 
+TC_STATUSES = ["specified", "not yet implemented", "implemented", "productive", "invalid"]
+
+
 class TestCase(BaseModel):
+    """ISTQB test case: preconditions, inputs, actions, expected results and postconditions."""
+
     __test__ = False  # not a pytest class
 
     id: str
     req_id: str
     technique: str
     title: str
+    objective: str = ""  # what the case checks and why (the "Description" column)
+    test_type: str = "positive"  # positive | negative (invalid input, violated rule, invalid transition)
+    tc_status: str = "specified"  # life cycle after design, see TC_STATUSES; set further by a person
     preconditions: list[str] = Field(default_factory=list)
     inputs: dict[str, Any] = Field(default_factory=dict)
     steps: list[TestStep] = Field(default_factory=list)
     expected_result: str
+    postconditions: list[str] = Field(default_factory=list)
     priority: str = "medium"
     lang: str = "en"
     rationale: str = ""

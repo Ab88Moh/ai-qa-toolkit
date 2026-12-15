@@ -346,3 +346,27 @@ def wording_only(old: str, new: str, threshold: float = 0.9) -> bool:
         and len(_NEGATION.findall(old)) == len(_NEGATION.findall(new))
         and difflib.SequenceMatcher(None, norm(old), norm(new)).ratio() >= threshold
     )
+
+
+NEGATIVE = re.compile(
+    r"\b(invalid|ungültig\w*|reject\w*|denied|declined|refused|error|fehler\w*|abgelehnt|gesperrt wird nicht"
+    r"|not (accepted|allowed|possible|executed|saved|stored|sent|shown|performed|triggered)"
+    r"|nicht (erlaubt|möglich|ausgeführt|akzeptiert|gespeichert|angezeigt|gesendet)|outside|unzulässig)",
+    re.I,
+)
+INVALID_SIDE = re.compile(
+    r"\b(if|when|only|must|shall|not|cannot|can't|no|at least|at most|more than|less than|exceed\w*|between|error"
+    r"|reject\w*|wenn|falls|nur|muss|nicht|kein\w*|mindestens|höchstens|mehr als|weniger als|überschreit\w*"
+    r"|zwischen|fehler\w*|abgelehnt|\d+)\b",
+    re.I,
+)
+
+
+def test_type(title: str, expected: str) -> str:
+    """'negative' if the case checks invalid input, a violated rule or an invalid transition, else 'positive'."""
+    return "negative" if NEGATIVE.search(f"{title} {expected}") else "positive"
+
+
+def has_invalid_side(text: str) -> bool:
+    """A criterion or condition that can be violated (a limit, a rule, an if/then, a must): needs a negative test."""
+    return bool(INVALID_SIDE.search(text))

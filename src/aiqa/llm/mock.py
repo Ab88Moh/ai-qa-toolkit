@@ -363,10 +363,36 @@ def _crit_for(s: dict[str, Any], n: int) -> str:
 
 
 def _case(s, technique, title, inputs, action, expected, rationale, ctx_ids, pre=None, prio="medium"):
+    from ..checks import test_type
+
+    de = s.get("lang") == "de"
+    kind = test_type(title, expected)
+    who = s.get("role") or ("Nutzer" if de else "user")
+    base = (
+        [f"{who} ist angemeldet; Testdaten sind zurückgesetzt"]
+        if de
+        else [f"The {who} is logged in and the test data is reset"]
+    )
+    post = (
+        (
+            ["Eingabe wird nicht gespeichert; Zustand unverändert"]
+            if de
+            else ["The input is not stored; the state is unchanged"]
+        )
+        if kind == "negative"
+        else (
+            [f"Ergebnis bleibt erhalten: {expected[:60]}"]
+            if de
+            else [f"The result persists: {expected[:60]}"]
+        )
+    )
     return {
         "technique": technique,
         "title": title,
-        "preconditions": pre or [],
+        "objective": (f"Prüft: {title}" if de else f"Checks: {title}") + f" ({technique.replace('_', ' ')})",
+        "test_type": kind,
+        "postconditions": post,
+        "preconditions": (pre or []) + base,
         "inputs": inputs,
         "steps": [{"action": action, "expected": expected}],
         "expected_result": expected,
@@ -380,6 +406,32 @@ def design_generate(p: dict[str, Any]) -> dict[str, Any]:
     s, t = p["story"], p["technique"]
     de = s.get("lang") == "de"
     ctx_ids = [c["id"] for c in p.get("context", [])[:2]]
+    negative = [o for o in p.get("only") or [] if str(o).startswith("negative case for")]
+    if negative:  # one negative case per requested condition: the rule is violated
+        cases = []
+        for o in negative:
+            key, _, text = str(o)[len("negative case for ") :].partition(": ")
+            title = ("Verletzung: " if de else "Violation: ") + text[:70]
+            exp = (
+                f"Wird mit Fehlermeldung abgelehnt (Regel verletzt: {text[:60]})"
+                if de
+                else f"Rejected with an error message (rule violated: {text[:60]})"
+            )
+            cases.append(
+                _case(
+                    s,
+                    t,
+                    title,
+                    {"violates": text[:60]},
+                    "Enter input that violates the rule",
+                    exp,
+                    "Negative case: the condition is violated",
+                    ctx_ids,
+                )
+            )
+            if key.startswith("TCO-"):  # the request names the condition: link the case to it
+                cases[-1]["condition_ids"] = [key]
+        return {"cases": cases}
     goal = s.get("goal", "")
     text = " ".join([goal, *s.get("acceptance_criteria", []), *s.get("business_rules", [])])
     cases: list[dict[str, Any]] = []
