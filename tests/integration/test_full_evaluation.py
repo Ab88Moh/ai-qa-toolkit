@@ -193,3 +193,50 @@ def test_evaluation_separates_generated_from_kept_and_counts_all_calls(ws):
     assert res["design"]["boundary_coverage"].startswith("0/")  # nothing kept: all scored below 4
     assert g["lowest_scored"][0]["notes"] == ["too generic"]
     assert res["llm_calls"] > res["llm_calls_review"]
+
+
+# ------------------------------------------------------------------ generator fixes after the measured run A
+def test_past_tests_of_other_stories_are_not_used_as_examples(store, reqs_v1):
+    agent = TestDesignAgent(MockLLM(), store)
+    agent.design(by_title(reqs_v1, "Password rules"))
+    texts = " ".join(x["text"] for x in agent.last("retrieve_similar_tests"))
+    assert "failed attempts" not in texts and "DEF-17" not in texts  # lockout material stays out
+    assert "Password with" in texts  # its own past tests stay in
+
+
+def test_each_generation_call_knows_what_is_already_written(store, reqs_v1):
+    seen = []
+
+    class Spy(MockLLM):
+        def _call(self, task, system, user, payload, temperature):
+            if task == "design.generate":
+                seen.append(list(payload["already_written"]))
+            return super()._call(task, system, user, payload, temperature)
+
+    TestDesignAgent(Spy(), store).design(by_title(reqs_v1, "Password rules"))
+    assert seen[0] == [] and len(seen[-1]) > 0
+
+
+def test_missing_boundary_values_are_requested():
+    from aiqa.agents.test_design import boundary_values
+
+    assert boundary_values("The password must have at least 8 and at most 64 characters") == [7, 8, 64, 65]
+    assert boundary_values("Der Betrag muss mindestens 0,01 EUR betragen") == [0, 0.01]
+    assert boundary_values("The interval can be set from 2 s to 20 s") == [1, 2, 20, 21]
+
+
+def test_a_generator_that_forgets_boundaries_is_asked_for_them(store, reqs_v1):
+    asked = []
+
+    class Forgetful(MockLLM):  # boundary cases only for the lower limit, never for 64/65
+        def _call(self, task, system, user, payload, temperature):
+            out, a, b = super()._call(task, system, user, payload, temperature)
+            if task == "design.generate":
+                if payload["only"] and payload["technique"] == "boundary_value_analysis":
+                    asked.extend(payload["only"])
+                    return out, a, b
+                out["cases"] = [c for c in out["cases"] if not ({64, 65} & set(c.get("inputs", {}).values()))]
+            return out, a, b
+
+    cases, _ = TestDesignAgent(Forgetful(), store).design(by_title(reqs_v1, "Password rules"))
+    assert any("64" in q for q in asked) and any("65" in q for q in asked)

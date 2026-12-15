@@ -40,6 +40,9 @@ SAMPLES = {
     "Extended sample, version 2 (for the impact analysis)": "banking_requirements_v2.pdf",
     "Hold-out sample: vehicle body functions, version 1 (25 stories)": "body_requirements_v1.pdf",
     "Hold-out sample: vehicle body functions, version 2": "body_requirements_v2.pdf",
+    "Extended sample as Excel, version 1 (32 stories)": "banking_requirements_v1.xlsx",
+    "Extended sample as Excel, version 2": "banking_requirements_v2.xlsx",
+    "Hold-out sample as Excel, version 1 (25 stories)": "body_requirements_v1.xlsx",
     "Excel backlog (2 stories)": "stories.xlsx",
 }
 

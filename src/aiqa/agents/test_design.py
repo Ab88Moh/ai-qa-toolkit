@@ -85,7 +85,13 @@ class TestDesignAgent(ToolAgent):
             if self.store is None:
                 return []
             hits = self.store.search("test_history", f"{self.req.title} {self.req.goal}", k=5)
-            return [{"id": h["id"], "doc_type": h.get("doc_type"), "text": h["text"]} for h in hits]
+            own = self.req.text()
+            # a past test of another story is a bad example: the model copies it (lockout tests for passwords)
+            return [
+                {"id": h["id"], "doc_type": h.get("doc_type"), "text": h["text"]}
+                for h in hits
+                if checks.overlap(_record_topic(h["text"]), own) >= 0.5
+            ]
 
         tools["retrieve_domain_rules"] = retrieve_domain_rules
         tools["retrieve_similar_tests"] = retrieve_similar_tests
@@ -108,6 +114,11 @@ class TestDesignAgent(ToolAgent):
                         "conditions": [
                             {"id": c.id, "title": c.title, "criteria": c.criteria} for c in self.conditions
                         ],
+                        "already_written": [
+                            f"{c.title} → {c.expected_result}"[:160]
+                            for c in [*self.cases, *(x for x in self.all_cases if x.req_id == self.req.id)]
+                            if c.status not in ("rejected", "obsolete")
+                        ][:30],
                         "examples": [
                             x["text"]
                             for x in self.last("retrieve_similar_tests", [])
@@ -147,6 +158,21 @@ class TestDesignAgent(ToolAgent):
             }
 
         tools["check_coverage"] = check_coverage
+
+        def check_boundaries() -> dict[str, Any]:
+            """2-value boundary value analysis (ISTQB 4.2.2): every numeric limit in the criteria needs the boundary
+            value and its nearest neighbour on the other side. Lists the values no case uses yet."""
+            seen: set[float] = set()
+            for x in self.cases:
+                seen |= _values(f"{x.title} {x.inputs}")
+            missing = []
+            for k in self.req.acceptance_criteria + self.req.business_rules:
+                for v in boundary_values(k):
+                    if v not in seen and not any(m["value"] == v for m in missing):
+                        missing.append({"value": v, "criterion": k})
+            return {"missing": missing}
+
+        tools["check_boundaries"] = check_boundaries
         return tools
 
     def _add(self, technique: str, raw: list[dict[str, Any]]) -> None:
@@ -268,4 +294,70 @@ class TestDesignAgent(ToolAgent):
         if gaps and "atdd" in self.techniques:
             self.call(tools, "gen_atdd", {"only": gaps}, "Close coverage gaps with acceptance tests.")
             self.call(tools, "check_coverage", why="Re-check after closing gaps.")
+        bva = "boundary_value_analysis"
+        if bva in self.techniques:
+            missing = self.call(tools, "check_boundaries", why="Each limit needs both boundary values.")[
+                "missing"
+            ]
+            if missing:
+                only = [f"boundary value {_fmt(m['value'])} for: {m['criterion']}" for m in missing]
+                self.call(
+                    tools, f"gen_{bva}", {"only": only}, "Add the missing boundary values (2-value BVA)."
+                )
         return self.history
+
+
+def _record_topic(text: str) -> str:
+    """The words of a past test or defect that say what it is about (title, expected result, summary)."""
+    parts = re.findall(r"(?:title|expected_result|summary):\s*([^;]+)", text)
+    return " ".join(parts) or text
+
+
+def _values(text: str) -> set[float]:
+    return {round(float(n.replace(",", ".")), 2) for n in re.findall(r"-?\d+(?:[.,]\d+)?", text)}
+
+
+def _fmt(v: float) -> str:
+    return str(int(v)) if float(v).is_integer() else f"{v:g}"
+
+
+_NUM = r"(\d+(?:[.,]\d+)?)"
+_LOWER = re.compile(
+    rf"\b(?:at least|minimum(?: of)?|min\.?|mindestens|ab)\s+{_NUM}", re.I
+)  # N is valid, N-1 not
+_UPPER = re.compile(rf"\b(?:at most|up to|maximum(?: of)?|max\.?|höchstens|bis zu)\s+{_NUM}", re.I)  # N valid
+_ABOVE = re.compile(rf"\b(?:more than|over|exceeds?|above|mehr als|über)\s+{_NUM}", re.I)  # N not, N+step yes
+_BELOW = re.compile(
+    rf"\b(?:less than|fewer than|below|under|weniger als|unter)\s+{_NUM}", re.I
+)  # N not, N-step
+_RANGE = re.compile(
+    rf"\b(?:between|from|zwischen|von)\s+{_NUM}\s*\S{{0,4}}\s+(?:and|to|und|bis)\s+{_NUM}", re.I
+)
+
+
+def boundary_values(criterion: str) -> list[float]:
+    """Boundary values for 2-value BVA from the limits written in one criterion. The step is the precision of the
+    number (0.01 for 0,01 or for amounts in EUR, otherwise 1)."""
+
+    def num(s: str) -> float:
+        return float(s.replace(",", "."))
+
+    def step(s: str) -> float:
+        if "," in s or "." in s:
+            return 10 ** -len(re.split(r"[.,]", s)[1])
+        return 0.01 if re.search(rf"{re.escape(s)}\s*(EUR|€)", criterion) else 1.0
+
+    out: list[float] = []
+    for m in _RANGE.finditer(criterion):
+        a, b = m.group(1), m.group(2)
+        out += [num(a) - step(a), num(a), num(b), num(b) + step(b)]
+    rest = _RANGE.sub(" ", criterion)
+    for m in _LOWER.finditer(rest):
+        out += [num(m.group(1)) - step(m.group(1)), num(m.group(1))]
+    for m in _UPPER.finditer(rest):
+        out += [num(m.group(1)), num(m.group(1)) + step(m.group(1))]
+    for m in _ABOVE.finditer(rest):
+        out += [num(m.group(1)), num(m.group(1)) + step(m.group(1))]
+    for m in _BELOW.finditer(rest):
+        out += [num(m.group(1)) - step(m.group(1)), num(m.group(1))]
+    return list(dict.fromkeys(round(v, 2) for v in out if v >= 0))

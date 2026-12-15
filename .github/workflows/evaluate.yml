@@ -10,6 +10,11 @@ on:
         type: choice
         options: ["banking", "body"]
         default: "banking"
+      format:
+        description: "pdf = free-text document · xlsx = the same stories as a backlog export"
+        type: choice
+        options: ["pdf", "xlsx"]
+        default: "pdf"
       model:
         description: "Ollama model (7b/8b: better answers, about 2x slower)"
         type: choice
@@ -66,8 +71,9 @@ jobs:
         run: |
           V2=""
           S="${{ inputs.sample }}"
-          if [ "${{ inputs.version2 }}" = "true" ]; then V2="--v2 samples/${S}_requirements_v2.pdf"; fi
-          aiqa evaluate "samples/${S}_requirements_v1.pdf" --catalog "samples/${S}_catalog.yaml" \
+          F="${{ inputs.format }}"
+          if [ "${{ inputs.version2 }}" = "true" ]; then V2="--v2 samples/${S}_requirements_v2.${F}"; fi
+          aiqa evaluate "samples/${S}_requirements_v1.${F}" --catalog "samples/${S}_catalog.yaml" \
             --stage "${{ inputs.stage }}" $V2 \
             --design-limit "${{ inputs.design_stories }}" --max-retries "${{ inputs.retries }}" \
             --time-budget "${{ inputs.time_budget }}" \
@@ -76,7 +82,7 @@ jobs:
         if: always()
         run: |
           {
-            echo "### Evaluation: ${{ inputs.sample }} sample, ${{ inputs.model }}, stage ${{ inputs.stage }}"
+            echo "### Evaluation: ${{ inputs.sample }} sample (${{ inputs.format }}), ${{ inputs.model }}, stage ${{ inputs.stage }}"
             echo '```'
             if grep -q '^Evaluation of' evaluation.txt; then
               sed -n '/^Evaluation of/,$p' evaluation.txt
@@ -89,7 +95,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: evaluation-${{ inputs.sample }}-${{ inputs.stage }}
+          name: evaluation-${{ inputs.sample }}-${{ inputs.format }}-${{ inputs.stage }}
           path: |
             evaluation.json
             evaluation.txt

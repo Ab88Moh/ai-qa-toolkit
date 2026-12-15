@@ -193,6 +193,15 @@ were found for 6/15 (the model often left out boundary value analysis). Fixes: a
 always adds boundary value analysis; a removed duplicate hands its condition links to the case it repeats; review
 "findings" that only repeat a checklist instruction are dropped; duplicate candidates start at similarity 0.65
 (the known pair S08/S31 measured 0.71–0.78 across runs); the evaluation prints Gate 2 per story.
+
+The next run separated what the generator produced from what Gate 2 kept: 55 cases were generated with a judge
+average of 3.09 and boundary values 10/15. The judge's reasons for the lowest scores were almost all correct
+(the same test written as BVA and as ATDD; lockout tests written for the password story; "password with 8
+characters → rejected"), so the **generator**, not the judge, was the weak part. Fixes: past tests and defects are
+used as examples or context only if they are about the story's topic (the lockout tests had leaked into the password
+story); every generation call gets the cases already written for the story, with "do not repeat"; and a boundary
+check reads the limits in the criteria (at least / at most / more than / between …) and asks for every missing
+boundary value (2-value BVA).
 | criteria covered by a test condition (full stage) | 54/54 | – | new in v0.3 |
 | test conditions covered by a test case (full stage) | 55/55 | – | new in v0.3 |
 
@@ -234,17 +243,32 @@ technical units (V, N, ms, km/h), requirement IDs, "shall" system requirements n
 German. Its answer key says what a careful reviewer should find; it was written without checking what the current
 code checks find. Choose it with **Actions → Evaluate → sample: body**.
 
-First measurement, with the rule-based mock only:
+**Status: unseen.** No code check, prompt or threshold has been changed because of a result on this sample.
+Gaps it showed stay open on purpose until they are found and fixed on a development sample; otherwise this sample
+would stop measuring generalisation.
 
-| Measure | banking (development) | body (hold-out) |
-|---|---|---|
-| stories extracted (mock) | 32/32 | 18/25: "shall" requirements, "Als … möchte ich, dass …" and a story without "As a" are not extracted by the mock |
-| defect detection (mock) | 76.2 % | 38.9 % (rules 6/11) |
-| rule layer | 14/14 | 6/11: e.g. both conflicts with the specification (150 N vs 100 N, 20 km/h vs 15 km/h) missed |
-| impact analysis v2 | 32/32 | 18/18 of the extracted stories |
+| Measure | banking (development), qwen2.5:3b | **body (hold-out), qwen2.5:3b** | body, mock only |
+|---|---|---|---|
+| stories extracted | 32/32 | **25/25** | 18/25 ("shall" requirements, "möchte ich, dass …" and a story without "As a" are missed by the mock) |
+| defect detection | 76–90 % | **50 %** (rules 7/11, model 1/5, RAG 1/2) | 38.9 % |
+| Gate 1 as expected | 22–23/24 | **13/18** | 10/14 |
+| impact analysis v2 | 32/32 | **24/25** | 18/18 |
+| IDs from the heading kept | yes (US-130) | **no** (BCM-WIN-07) | yes |
 
-So the rules generalise less than the banking numbers suggest. These results are recorded, not "fixed" on this
-sample; improvements are developed on the banking sample (or a new development sample) and then measured here again.
+Gaps the hold-out showed (recorded, not fixed): the number conflict rule misses limits in N and km/h; vague words
+such as "smoothly" are not in the word list; a German story with one English criterion is not reported; a story
+whose section shares a "so that" with another story hides its missing benefit; the model rates most findings
+*minor*, so stories that should fail Gate 1 pass; "200" → "200 mm" is called editorial; IDs like BCM-WIN-07 are
+not taken from the heading. **So the toolkit generalises clearly less than the banking numbers suggest.**
+
+### Excel versions of the samples
+
+`samples/make_excel_samples.py` writes the same samples as a backlog export (one row per story; role, goal and
+benefit in separate columns; IDs stable from version 1 to 2): `requirements_v1/_v2.xlsx` (6 stories),
+`banking_requirements_v1/_v2.xlsx` (answer key `banking_catalog.yaml`) and `body_requirements_v1/_v2.xlsx` (hold-out,
+answer key `body_catalog.yaml`). Choose them with **Actions → Evaluate → format: xlsx**, or in the GUI. PDF pitfalls
+(tables, page breaks, headers) do not exist in Excel; an Excel-specific one does: the adapter splits criteria at
+";", so a criterion containing ";" (banking S14 in version 2) becomes two.
 
 ## Tool benchmarks
 
