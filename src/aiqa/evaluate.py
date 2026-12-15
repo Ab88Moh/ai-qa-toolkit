@@ -20,6 +20,11 @@ from . import checks, decisions
 from .agents.orchestrator import allowed_steps
 from .schemas import Requirement
 
+CRITICISM = re.compile(
+    r"\b(not|no|missing|wrong|incorrect|duplicate|ungrounded|unclear|vague|ambigu\w*|unsupported|lacks?|fails?"
+    r"|nicht|kein\w*|falsch|fehlt|doppelt)\b|code check",
+    re.I,
+)
 KEYWORDS = {
     "placeholder": r"tbd|placeholder|platzhalter|open point|offen",
     "contradicts_domain": r"contradict|conflict|inconsisten|differ|widerspr|policy|richtlinie",
@@ -299,6 +304,50 @@ def evaluate(
         gen_rows, gen_bounds = boundaries(generated)
         gen_scores = [c.judge_score for c in generated if c.judge_score is not None]
         by_key = {r.id: k for k, r in found.items()}
+        # diagnostics: why are boundary values missing, and does the judge contradict its own notes?
+        log = [x for x in s.log if x.action in ("boundaries_missing", "generation_blocked")]
+        diag = []
+        for row in gen_rows:
+            miss = [b for b in row["expected"] if b not in row["found"]]
+            if not miss:
+                continue
+            rid = found[row["story"]].id
+            diag.append(
+                {
+                    "story": row["story"],
+                    "missing": miss,
+                    "requested": [
+                        x.summary.split(": ", 1)[1]
+                        for x in log
+                        if x.action == "boundaries_missing" and x.summary.startswith(f"{rid}:")
+                    ],
+                    "blocked": [
+                        x.summary.split(": ", 1)[1]
+                        for x in log
+                        if x.action == "generation_blocked" and x.summary.startswith(f"{rid}:")
+                    ],
+                    "bva_cases": [
+                        f"{c.title[:60]} | inputs {c.inputs}"[:140]
+                        for c in generated
+                        if c.req_id == rid and c.technique == "boundary_value_analysis"
+                    ][:6],
+                }
+            )
+        contradicting = [
+            c
+            for c in generated
+            if (c.judge_score or 0) <= 2
+            and c.judge_notes
+            and not any(CRITICISM.search(n) for n in c.judge_notes)
+        ]
+        res["diagnostics"] = {
+            "boundaries": diag,
+            "judge_low_score_without_criticism": len(contradicting),
+            "judge_examples": [
+                f"{by_key.get(c.req_id, c.req_id)} {c.judge_score} {c.title[:50]} | {' / '.join(c.judge_notes)[:120]}"
+                for c in contradicting[:3]
+            ],
+        }
         res["generated"] = {
             "cases": len(generated),
             "judge_average": round(sum(gen_scores) / len(gen_scores), 2) if gen_scores else 0.0,
@@ -472,6 +521,18 @@ def render(res: dict[str, Any]) -> str:
             lines.append(f"  {x['story']:5} {x['score']} {x['technique'][:20]:20} {x['title'][:60]}")
             lines.append(f"        expected: {x['expected'][:100]}")
             lines += [f"        judge: {n[:110]}" for n in x["notes"][:3]]
+    if "diagnostics" in res:
+        d = res["diagnostics"]
+        lines += ["", "Diagnostics: missing boundary values (generated)"]
+        for x in d["boundaries"]:
+            lines.append(f"  {x['story']}: missing {x['missing']}")
+            lines.append(f"        boundary check requested: {x['requested'] or 'nothing'}")
+            lines.append(f"        generation blocked by the call limit: {x['blocked'] or 'no'}")
+            lines += [f"        BVA case: {c}" for c in x["bva_cases"]] or ["        BVA case: none"]
+        lines.append(
+            f"  judge: {d['judge_low_score_without_criticism']} cases scored 2 or lower although no note criticises them"
+        )
+        lines += [f"        {e}" for e in d["judge_examples"]]
     if "design" in res:
         lines += [
             "",

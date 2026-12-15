@@ -99,6 +99,14 @@ class TestDesignAgent(ToolAgent):
         def make_gen(t: str):
             def gen(only: list[str] | None = None) -> dict[str, Any]:
                 if self._gen_calls >= self.max_gen:
+                    self.log(  # log only: shows in the evaluation when a repair request was not sent
+                        AgentStep(
+                            agent=self.name,
+                            action="generation_blocked",
+                            summary=f"{self.req.id}: gen_{t} not sent, limit of {self.max_gen} calls"
+                            + (f" (asked for: {'; '.join(only)[:150]})" if only else ""),
+                        )
+                    )
                     return {"error": f"limit of {self.max_gen} generation calls reached", "cases": []}
                 self._gen_calls += 1
                 ctx = self.last("retrieve_domain_rules", []) + [
@@ -170,6 +178,14 @@ class TestDesignAgent(ToolAgent):
                 for v in boundary_values(k):
                     if v not in seen and not any(m["value"] == v for m in missing):
                         missing.append({"value": v, "criterion": k})
+            if missing:  # log only: the evaluation shows what was requested
+                self.log(
+                    AgentStep(
+                        agent=self.name,
+                        action="boundaries_missing",
+                        summary=f"{self.req.id}: " + ", ".join(_fmt(m["value"]) for m in missing),
+                    )
+                )
             return {"missing": missing}
 
         tools["check_boundaries"] = check_boundaries

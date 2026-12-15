@@ -7,7 +7,7 @@ in the same answer that they do not apply ("no numeric inputs, so equivalence pa
 from conftest import SAMPLES, by_title
 
 from aiqa.agents.test_design import TestDesignAgent
-from aiqa.evaluate import evaluate
+from aiqa.evaluate import evaluate, render
 from aiqa.llm.mock import MockLLM
 
 CATALOG = SAMPLES / "banking_catalog.yaml"
@@ -240,3 +240,39 @@ def test_a_generator_that_forgets_boundaries_is_asked_for_them(store, reqs_v1):
 
     cases, _ = TestDesignAgent(Forgetful(), store).design(by_title(reqs_v1, "Password rules"))
     assert any("64" in q for q in asked) and any("65" in q for q in asked)
+
+
+# ------------------------------------------------------------------ diagnostics (measurement only)
+def test_a_repair_request_over_the_call_limit_is_logged(store, reqs_v1):
+    class NoBoundaries(MockLLM):  # never writes boundary cases, so the boundary check asks for them
+        def _call(self, task, system, user, payload, temperature):
+            out, a, b = super()._call(task, system, user, payload, temperature)
+            if task == "design.generate" and payload["technique"] == "boundary_value_analysis":
+                out = {"cases": []}
+            return out, a, b
+
+    log = []
+    TestDesignAgent(NoBoundaries(), store, max_gen_calls=2, log=log.append).design(
+        by_title(reqs_v1, "Password rules")
+    )
+    actions = {x.action: x.summary for x in log}
+    assert "boundaries_missing" in actions and "64" in actions["boundaries_missing"]
+    assert "generation_blocked" in actions and "limit of 2" in actions["generation_blocked"]
+
+
+def test_evaluation_reports_judge_scores_that_contradict_the_notes(ws):
+    class Contradicting(MockLLM):
+        def _call(self, task, system, user, payload, temperature):
+            if task == "judge.batch":
+                scores = [
+                    {"id": c["id"], "score": 2, "notes": ["The expected result is correct."]}
+                    for c in payload["cases"]
+                ]
+                return {"scores": scores}, 1, 1
+            return super()._call(task, system, user, payload, temperature)
+
+    ws._llm = Contradicting()
+    res = evaluate(ws, V1, CATALOG, "full", design_limit=2, max_retries=0)
+    d = res["diagnostics"]
+    assert d["judge_low_score_without_criticism"] > 0 and d["judge_examples"]
+    assert "Diagnostics: missing boundary values" in render(res)
