@@ -59,7 +59,8 @@ class JudgeAgent(ToolAgent):
                 c.judge_score = min(c.judge_score, 2.0)
 
         def score_cases() -> dict[str, Any]:
-            """One LLM call scores all cases of the story; cases missing from the answer are scored one by one."""
+            """The cases of the story are scored in portions of JUDGE_PORTION cases per call (a long answer would be
+            cut off by the answer length limit); cases missing from an answer are scored one by one."""
             ctx: list[dict[str, Any]] = []
             if self.store is not None:
                 query = f"{self.req.title} {self.req.goal} " + " ".join(self.req.acceptance_criteria)
@@ -80,13 +81,15 @@ class JudgeAgent(ToolAgent):
                 }
                 for c in self.cases
             ]
-            out = self.ask(
-                "judge.batch",
-                {"cases": compact, "story": story, "context": ctx},
-                {"scores": []},
-                temperature=0.0,
-            )
-            by_id = {str(x.get("id")): x for x in out.get("scores", []) if isinstance(x, dict)}
+            by_id: dict[str, Any] = {}
+            for k in range(0, len(compact), JUDGE_PORTION):
+                out = self.ask(
+                    "judge.batch",
+                    {"cases": compact[k : k + JUDGE_PORTION], "story": story, "context": ctx},
+                    {"scores": []},
+                    temperature=0.0,
+                )
+                by_id |= {str(x.get("id")): x for x in out.get("scores", []) if isinstance(x, dict)}
             for c in self.cases:
                 if c.id in by_id:
                     apply(c, by_id[c.id])
@@ -205,6 +208,9 @@ class JudgeAgent(ToolAgent):
             "invalid": (self.last("validate_schema") or {}).get("invalid", []),
             "duplicates": (self.last("find_duplicates") or {}).get("duplicates", []),
         }
+
+
+JUDGE_PORTION = 8  # cases per judge call: keeps the answer well within the answer length limit
 
 
 def score_value(v: object) -> float:

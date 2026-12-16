@@ -147,3 +147,47 @@ def test_evaluation_shows_which_story_the_other_story_check_named(ws):
     ex = res["diagnostics"]["other_story_examples"]
     assert ex and "named:" in ex[0]
     assert "'belongs to another story' examples" in render(res)
+
+
+def test_the_judge_scores_in_portions_of_eight(store, reqs_v1):
+    from aiqa.agents.judge import JUDGE_PORTION
+    from aiqa.agents.test_design import TestDesignAgent
+
+    sizes = []
+
+    class Spy(MockLLM):
+        def _call(self, task, system, user, payload, temperature):
+            if task == "judge.batch":
+                sizes.append(len(payload["cases"]))
+            return super()._call(task, system, user, payload, temperature)
+
+    pw = by_title(reqs_v1, "Password rules")
+    cases, _ = TestDesignAgent(MockLLM(), store).design(pw)
+    assert len(cases) > JUDGE_PORTION
+    JudgeAgent(Spy(), store).judge(pw, cases)
+    assert max(sizes) <= JUDGE_PORTION and sum(sizes) == len(cases)
+    assert all(c.judge_score is not None for c in cases)
+
+
+def test_a_broken_portion_affects_only_its_own_cases(store, reqs_v1):
+    from aiqa.agents.test_design import TestDesignAgent
+    from aiqa.llm import LLMError
+
+    singles = []
+
+    class BreaksFirst(MockLLM):
+        n = 0
+
+        def _call(self, task, system, user, payload, temperature):
+            if task == "judge.batch":
+                BreaksFirst.n += 1
+                if BreaksFirst.n <= 2:  # the first portion fails (and its one retry)
+                    raise LLMError("Expecting ',' delimiter")
+            if task == "judge.score":
+                singles.append(payload["case"]["id"])
+            return super()._call(task, system, user, payload, temperature)
+
+    pw = by_title(reqs_v1, "Password rules")
+    cases, _ = TestDesignAgent(MockLLM(), store).design(pw)
+    JudgeAgent(BreaksFirst(), store).judge(pw, cases)
+    assert 0 < len(singles) <= 8 and all(c.judge_score is not None for c in cases)

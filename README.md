@@ -47,6 +47,7 @@ covered by regression tests.
   parts that are present, and "findings" that say an item is fine ("no contradiction", "single need") are dropped;
   small findings without any evidence stay visible but do not lower the score; duplicates are confirmed by the
   model, and only the later story fails.
+* The judge scores in portions of 8 cases, so a long answer is never cut off by the answer length limit.
 * Test design uses only past tests and defects about the same topic as examples, and knows the cases already
   written, so it repeats itself less and no longer copies tests of other stories. A case the judge names as a
   repeat of another case ("Duplicate of TC-…") is removed like a word-for-word copy, so repeats no longer pull a
@@ -461,9 +462,11 @@ Codespaces: `.devcontainer/` gives Python 3.12, Docker and the full stack (`dock
   With qwen2.5:3b the review reaches 90 % defect detection on the extended sample, but its results vary from run to
   run (a defect found in one run can be missed in the next), and as quality judge it scores strictly (averages 2–3.5
   of 5), so Gate 2 often fails.
-* **Run time on CPU**: on a free GitHub runner (no GPU) a 3B model needs about 35 s per call, i.e. about 1 hour to
-  review 32 stories and 6–7 minutes per story for test analysis, design and judging. A GPU or a cloud API is roughly
-  10× or more faster. The Evaluate workflow therefore designs only the first N stories and has a time budget.
+* **Speed: a GPU is recommended.** Without a GPU (the free GitHub runner, or a laptop CPU) language models are slow:
+  a 3B model needs about 35 s per call, a 7B model several minutes for one long answer, i.e. about 1 hour to review
+  32 stories and 40 minutes or more per story for test design and judging with 7B. A GPU or a cloud API is about
+  10× faster. On the free runner the Evaluate workflow therefore designs only the first N stories and has a time
+  budget; this limits how much is measured, not the quality of the results.
 * The toolkit **designs** tests; it does not execute them. The report says "ready for test execution", not "ready for release".
 * The **RAG retrieval test** (`aiqa rag-eval`, golden queries in `tests/golden/rag_queries.yaml`) still uses the
   small sample (6 stories), so recall@5 is easy to reach; MRR is the more telling number. The 32-story sample is
