@@ -305,13 +305,13 @@ code checks find. Choose it with **Actions → Evaluate → sample: body**.
 Gaps it showed stay open on purpose until they are found and fixed on a development sample; otherwise this sample
 would stop measuring generalisation.
 
-| Measure | banking (development), qwen2.5:3b | **body (hold-out), qwen2.5:3b** | body, mock only |
-|---|---|---|---|
-| stories extracted | 32/32 | **25/25** | 18/25 ("shall" requirements, "möchte ich, dass …" and a story without "As a" are missed by the mock) |
-| defect detection | 76–90 % | **50 %** (rules 7/11, model 1/5, RAG 1/2) | 38.9 % |
-| Gate 1 as expected | 22–23/24 | **13/18** | 10/14 |
-| impact analysis v2 | 32/32 | **24/25** | 18/18 |
-| IDs from the heading kept | yes (US-130) | **no** (BCM-WIN-07) | yes |
+| Measure | banking (development), qwen2.5:3b | **body (hold-out), qwen2.5:3b, run 1** | body, run 2 | body, mock only |
+|---|---|---|---|---|
+| stories extracted | 32/32 | **25/25** | 25/25 | 18/25 ("shall" requirements, "möchte ich, dass …" and a story without "As a" are missed by the mock) |
+| defect detection | 76–95 % | **50 %** (rules 7/11, model 1/5, RAG 1/2) | 61.1 % (rules 9/11, model 1/5, RAG 1/2) | 38.9 % |
+| Gate 1 as expected | 22–24/24 | **13/18** | 12/18 | 10/14 |
+| impact analysis v2 | 32/32 | **24/25** | – | 18/18 |
+| IDs from the heading kept | yes (US-130) | **no** (BCM-WIN-07) | no | yes |
 
 Gaps the hold-out showed (recorded, not fixed): the number conflict rule misses limits in N and km/h; vague words
 such as "smoothly" are not in the word list; a German story with one English criterion is not reported; a story

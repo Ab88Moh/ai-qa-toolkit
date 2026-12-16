@@ -13,6 +13,7 @@ from typing import Any
 from .. import checks
 from ..schemas import Requirement, TestCondition
 from .base import ToolAgent
+from .test_design import _lines, _text
 
 TECHNIQUES = [
     "equivalence_partitioning",
@@ -112,7 +113,7 @@ class TestAnalysisAgent(ToolAgent):
                     "context": [c for r in batch for c in rules.get(r.id, [])][:6],
                 }
                 out = self.llm.complete_json("analysis.conditions", payload, temperature=0.0)
-                raw += [c for c in out.get("conditions", []) if isinstance(c, dict) and c.get("title")]
+                raw += [c for c in out.get("conditions", []) if isinstance(c, dict) and _text(c.get("title"))]
             self.raw = raw
             return {"conditions": len(raw)}
 
@@ -121,7 +122,7 @@ class TestAnalysisAgent(ToolAgent):
             linked to all their stories."""
             merged: list[dict[str, Any]] = []
             for c in self.raw:
-                key = f"{c.get('title', '')} {' '.join(c.get('criteria', []))}"
+                key = f"{_text(c.get('title'))} {' '.join(_lines(c.get('criteria')))}"
                 twin = next(
                     (
                         m
@@ -136,11 +137,13 @@ class TestAnalysisAgent(ToolAgent):
                 else:
                     merged.append(
                         {
-                            "title": str(c["title"]),
-                            "description": str(c.get("description", "")),
-                            "req_ids": [x for x in c.get("req_ids", []) if x in self.by_id],
-                            "criteria": [str(x) for x in c.get("criteria", [])],
-                            "technique_hints": [t for t in c.get("technique_hints", []) if t in TECHNIQUES],
+                            "title": _text(c["title"]),
+                            "description": _text(c.get("description")),
+                            "req_ids": [x for x in _lines(c.get("req_ids")) if x in self.by_id],
+                            "criteria": _lines(c.get("criteria")),
+                            "technique_hints": [
+                                t for t in _lines(c.get("technique_hints")) if t in TECHNIQUES
+                            ],
                             "notes": [],
                         }
                     )

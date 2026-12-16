@@ -262,19 +262,32 @@ def evaluate(
             s.approved_ids = s.approved_ids[:design_limit]
             say(res["design_limit"])
         generated: list = []
-        point = orch.run(s)
-        while point not in ("sign_off", "finish"):
-            if point == "gate2_review":  # what the agents produced, before the stand-in person decides
-                generated = [c.model_copy(deep=True) for c in s.cases if c.status == "proposed"]
-            {
-                "approve_changes": lambda: decisions.approve_changes(s, "evaluation"),
-                "gate1_review": lambda: decisions.gate1_done(s, "evaluation"),
-                "conditions_review": lambda: decisions.conditions_done(s, "evaluation"),
-                "gate2_review": lambda: decisions.gate2_done(
-                    s, ws.settings.gates.gate2_min_judge, "evaluation"
-                ),
-            }[point]()
+        try:
             point = orch.run(s)
+            while point not in ("sign_off", "finish"):
+                if point == "gate2_review":  # what the agents produced, before the stand-in person decides
+                    generated = [c.model_copy(deep=True) for c in s.cases if c.status == "proposed"]
+                {
+                    "approve_changes": lambda: decisions.approve_changes(s, "evaluation"),
+                    "gate1_review": lambda: decisions.gate1_done(s, "evaluation"),
+                    "conditions_review": lambda: decisions.conditions_done(s, "evaluation"),
+                    "gate2_review": lambda: decisions.gate2_done(
+                        s, ws.settings.gates.gate2_min_judge, "evaluation"
+                    ),
+                }[point]()
+                point = orch.run(s)
+        except Exception as e:  # report what exists and the error, instead of stopping without any result
+            import traceback
+
+            last = [x for x in s.log if x.agent != "orchestrator"][-1:] or [None]
+            res["error"] = {
+                "message": f"{type(e).__name__}: {e}"[:300],
+                "during": f"{last[0].agent} {last[0].action}" if last[0] else "?",
+                "where": traceback.format_exc().strip().splitlines()[-3:-1],
+            }
+            say(f"ERROR during the full stage: {res['error']['message']}")
+            if not generated:
+                generated = [c.model_copy(deep=True) for c in s.cases if c.status == "proposed"]
 
     # ------------------------------------------------------------------ test design
     if stage == "full":
@@ -520,6 +533,14 @@ def render(res: dict[str, Any]) -> str:
         lines += [f"  {x['pair']}: {x['similarity']}" for x in dd["duplicate_pairs"]]
         lines += ["  most similar pairs that are NOT duplicates:"]
         lines += [f"  {x['pair']}: {x['similarity']}" for x in dd["most_similar_other_pairs"]]
+    if "error" in res:
+        er = res["error"]
+        lines += [
+            "",
+            f"ERROR during the full stage (after: {er['during']}): {er['message']}",
+            *[f"  {w.strip()}" for w in er["where"]],
+            "The results below cover what was done before the error.",
+        ]
     if "design_limit" in res:
         lines += ["", f"Note: {res['design_limit']}"]
     if res.get("left_out"):

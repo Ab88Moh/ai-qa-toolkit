@@ -210,8 +210,13 @@ class TestDesignAgent(ToolAgent):
     def _add(self, technique: str, raw: list[dict[str, Any]]) -> None:
         seen = {(c.technique, c.title.lower(), c.expected_result.lower()) for c in self.cases}
         for x in raw:
-            key = (technique, str(x.get("title", "")).lower(), str(x.get("expected_result", "")).lower())
-            if key in seen or not x.get("expected_result"):
+            if not isinstance(x, dict):
+                continue
+            x = normalise_case(
+                x
+            )  # models answer in many shapes: text instead of lists, lists instead of objects
+            key = (technique, x["title"].lower(), x["expected_result"].lower())
+            if key in seen or not x["expected_result"]:
                 continue
             seen.add(key)
             n = len([c for c in self.all_cases if c.req_id == self.req.id]) + len(self.cases) + 1
@@ -220,22 +225,18 @@ class TestDesignAgent(ToolAgent):
                     id=f"TC-{self.req.id}-{n:02d}",
                     req_id=self.req.id,
                     technique=technique,
-                    title=str(x.get("title", ""))[:120],
-                    preconditions=[str(v) for v in x.get("preconditions", []) if str(v).strip()],
-                    postconditions=[str(v) for v in x.get("postconditions", []) if str(v).strip()],
-                    objective=str(x.get("objective", ""))[:300],
-                    test_type=(
-                        x["test_type"]
-                        if x.get("test_type") in ("positive", "negative")
-                        else checks.test_type(str(x.get("title", "")), str(x["expected_result"]))
-                    ),
-                    inputs=dict(x.get("inputs", {})),
-                    steps=[TestStep(**s) for s in x.get("steps", []) if "action" in s and "expected" in s],
-                    expected_result=str(x["expected_result"]),
-                    priority=x.get("priority", "medium"),
+                    title=x["title"][:120],
+                    preconditions=x["preconditions"],
+                    postconditions=x["postconditions"],
+                    objective=x["objective"][:300],
+                    test_type=x["test_type"] or checks.test_type(x["title"], x["expected_result"]),
+                    inputs=x["inputs"],
+                    steps=[TestStep(**st) for st in x["steps"]],
+                    expected_result=x["expected_result"],
+                    priority=x["priority"],
                     lang=self.req.lang if self.lang_out == "auto" else self.lang_out,
-                    rationale=str(x.get("rationale", "")),
-                    sources=list(x.get("sources", [])),
+                    rationale=x["rationale"],
+                    sources=x["sources"],
                     condition_ids=self._link(x),
                 )
             )
@@ -525,3 +526,94 @@ def boundary_values(criterion: str) -> list[float]:
 
 def _covers_text(case: TestCase, text: str) -> bool:
     return checks.overlap(text, f"{case.title} {case.expected_result} {case.rationale}") >= 0.5
+
+
+def _text(v: Any) -> str:
+    if isinstance(v, list):
+        return "; ".join(_text(x) for x in v if _text(x))
+    if isinstance(v, dict):
+        return "; ".join(f"{k}: {_text(x)}" for k, x in v.items())
+    return "" if v is None else str(v).strip()
+
+
+def _lines(v: Any) -> list[str]:
+    """A list of texts from a list, or from one text with one item per line (also '1. …' or '- …')."""
+    if isinstance(v, list):
+        return [t for t in (_text(x) for x in v) if t]
+    out = []
+    for line in re.split(r"\n|;\s+(?=\S)", _text(v)):
+        line = re.sub(r"^\s*(?:\d+[.)]|[-•*])\s*", "", line).strip()
+        if line:
+            out.append(line)
+    return out
+
+
+def _inputs(v: Any) -> dict[str, Any]:
+    if isinstance(v, dict):
+        return v
+    if isinstance(v, list):  # [{"name": "length", "value": 7}] or [["length", 7]] or ["length=7"]
+        out: dict[str, Any] = {}
+        for k, x in enumerate(v):
+            if isinstance(x, dict) and {"name", "value"} <= set(x):
+                out[str(x["name"])] = x["value"]
+            elif isinstance(x, dict):
+                out.update(x)
+            elif isinstance(x, list | tuple) and len(x) == 2:
+                out[str(x[0])] = x[1]
+            else:
+                out[f"input{k + 1}"] = x
+        return out
+    t = _text(v)
+    if not t:
+        return {}
+    pairs = re.findall(r"([\w ]+?)\s*[=:]\s*([^,;]+)", t)
+    return {a.strip(): b.strip() for a, b in pairs} if pairs else {"data": t}
+
+
+def _steps(v: Any, expected: str) -> list[dict[str, str]]:
+    if isinstance(v, list) and all(isinstance(st, dict) for st in v):
+        steps = [
+            {
+                "action": _text(st.get("action") or st.get("step") or st.get("description")),
+                "expected": _text(st.get("expected") or st.get("expected_result")),
+            }
+            for st in v
+        ]
+    else:
+        steps = [{"action": a, "expected": ""} for a in _lines(v)]
+    steps = [st for st in steps if st["action"]]
+    if steps and not any(st["expected"] for st in steps):
+        steps[-1]["expected"] = expected  # the overall expected result belongs to the last step
+    return steps
+
+
+def normalise_case(x: dict[str, Any]) -> dict[str, Any]:
+    """One generated test case in the shape the toolkit stores, whatever shape the model used."""
+    expected = _text(x.get("expected_result") or x.get("expected"))
+    title = _text(x.get("title")) or expected[:80]
+    kind = _text(x.get("test_type") or x.get("type")).lower()
+    prio = _text(x.get("priority")).lower()
+    prio = {
+        "p1": "high",
+        "p2": "medium",
+        "p3": "low",
+        "hoch": "high",
+        "mittel": "medium",
+        "niedrig": "low",
+    }.get(prio, prio)
+    ids = x.get("condition_ids")
+    return {
+        **x,
+        "title": title,
+        "expected_result": expected,
+        "objective": _text(x.get("objective") or x.get("description")),
+        "test_type": kind if kind in ("positive", "negative") else "",
+        "preconditions": _lines(x.get("preconditions") or x.get("precondition")),
+        "postconditions": _lines(x.get("postconditions") or x.get("postcondition")),
+        "inputs": _inputs(x.get("inputs") or x.get("test_data")),
+        "steps": _steps(x.get("steps") or x.get("actions") or x.get("action"), expected),
+        "priority": prio if prio in ("high", "medium", "low") else "medium",
+        "rationale": _text(x.get("rationale")),
+        "sources": _lines(x.get("sources")),
+        "condition_ids": _lines(ids) if not isinstance(ids, list) else [_text(v) for v in ids],
+    }

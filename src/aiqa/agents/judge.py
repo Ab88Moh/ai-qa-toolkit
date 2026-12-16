@@ -46,9 +46,14 @@ class JudgeAgent(ToolAgent):
             return {"duplicates": dups}
 
         def apply(c: TestCase, out: dict[str, Any]) -> None:
-            c.judge_score = float(out.get("score", 1))
-            c.judge_notes += [n for n in out.get("notes", []) if n not in c.judge_notes]
-            if not out.get("grounded", True) and "ungrounded" not in c.judge_notes:
+            c.judge_score = score_value(out.get("score"))
+            notes = out.get("notes", [])
+            notes = [notes] if isinstance(notes, str) else [str(n) for n in notes or []]
+            c.judge_notes += [n for n in notes if n and n not in c.judge_notes]
+            grounded = out.get("grounded", True)
+            if isinstance(grounded, str):
+                grounded = grounded.strip().lower() not in ("false", "no", "nein", "0")
+            if not grounded and "ungrounded" not in c.judge_notes:
                 c.judge_notes.append("ungrounded")
             if c.id in (self.last("find_duplicates") or {}).get("duplicates", []):
                 c.judge_score = min(c.judge_score, 2.0)
@@ -176,3 +181,11 @@ class JudgeAgent(ToolAgent):
             "invalid": (self.last("validate_schema") or {}).get("invalid", []),
             "duplicates": (self.last("find_duplicates") or {}).get("duplicates", []),
         }
+
+
+def score_value(v: object) -> float:
+    """A judge score 1-5 from a number or a text such as '4', '4/5' or '4 of 5'; unreadable counts as 1."""
+    if isinstance(v, int | float) and not isinstance(v, bool):
+        return float(min(5.0, max(1.0, v)))
+    m = re.search(r"\d+(?:[.,]\d+)?", str(v or ""))
+    return float(min(5.0, max(1.0, float(m.group(0).replace(",", "."))))) if m else 1.0
