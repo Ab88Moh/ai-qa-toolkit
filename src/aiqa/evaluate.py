@@ -487,6 +487,12 @@ def evaluate(
             "suspect_conditions": len(rep.get("suspect_conditions", [])),
             "rows": [x for x in v2rows if not x["ok"]],
         }
+    failed = [x.summary for x in s.log if x.action == "llm_failed"]
+    if failed:
+        by_task: dict[str, int] = {}
+        for f in failed:
+            by_task[f.split(":", 1)[0]] = by_task.get(f.split(":", 1)[0], 0) + 1
+        res["llm_failed"] = {"count": len(failed), "by_task": by_task, "first": failed[0]}
     res["llm_calls_review"] = res["llm_calls"]
     res["llm_calls"] = ws.llm.usage.calls  # all calls: review, design, judge, report and version 2
     res["minutes"] = round((time.monotonic() - started) / 60, 1)
@@ -533,6 +539,13 @@ def render(res: dict[str, Any]) -> str:
         lines += [f"  {x['pair']}: {x['similarity']}" for x in dd["duplicate_pairs"]]
         lines += ["  most similar pairs that are NOT duplicates:"]
         lines += [f"  {x['pair']}: {x['similarity']}" for x in dd["most_similar_other_pairs"]]
+    if "llm_failed" in res:
+        f = res["llm_failed"]
+        lines += [
+            "",
+            f"Model calls that failed and were skipped: {f['count']} {f['by_task']}",
+            f"  first: {f['first']}",
+        ]
     if "error" in res:
         er = res["error"]
         lines += [

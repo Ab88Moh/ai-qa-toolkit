@@ -90,7 +90,7 @@ html{scroll-padding-top:24px}
 <body>
 
 <header class="band"><div class="wrap">
- <span class="tab">Architecture, v0.3 (as built: test conditions)</span>
+ <span class="tab">Architecture, v0.4 (as built: test case list, hold-out evaluation)</span>
  <h1>AI QA Toolkit: seven agents where judgment is needed, plain code everywhere else</h1>
  <p class="dek">A requirements PDF (or an Excel sheet) goes in. <b>Plain code with an LLM helper</b> extracts the user stories into validated JSON, and a <b>RAG pipeline</b> indexes them, together with domain documents, past tests and defects, and tool documentation, in Qdrant. You can search all stories by keyword in the GUI, and a new PDF version triggers an <b>impact analysis</b> that re-runs only what changed. An <b>orchestrator agent</b> then hands each step to one of five specialist agents: review, rewrite, test design, quality judge and tool selection. At the end, <b>plain code</b> builds the test design completion report, and the LLM writes only its summary paragraph. <b>Gates 1 and 2 are fixed rules the agents cannot skip</b>, and a person makes the final decision at three points in the Streamlit GUI. No paid accounts are needed. You develop on your PC with a mock LLM; the real Ollama models and the tool benchmarks run on free GitHub Actions runners or in GitHub Codespaces. OpenAI and Claude stay optional and are switched on only if you add a key.</p>
  <nav class="scroll" aria-label="Sections"><a href="#agents">Agents</a><a href="#adapter">Input</a><a href="#checks">Code checks</a><a href="#rag">RAG</a><a href="#versions">New versions</a><a href="#evaluation">Evaluation</a><a href="#tools">Tool selection</a><a href="#report">Report</a><a href="#human">Human in the loop</a><a href="#gui">GUI</a><a href="#where">Where it runs</a><a href="#devops">DevOps</a><a href="#repo">Repository</a></nav>
@@ -204,12 +204,12 @@ html{scroll-padding-top:24px}
 
 <section class="band" id="evaluation" style="padding-top:0"><div class="wrap">
  <h2>Evaluation against an answer key</h2>
- <p class="dek">An extended sample (32 stories, English and German, 7 pages) contains planted errors of every kind: 21 requirement defects, PDF pitfalls (table, page break, headers and footers, two stories in one section), hard boundaries (0.01 EUR, dates) and a version 2 with changed, editorial, deleted, split, moved and added stories. <code>banking_catalog.yaml</code> is the answer key, generated from the same script as the PDFs. <code>aiqa evaluate</code> and the <b>Evaluate</b> workflow compare a run with it and report every defect as found or missed, the defect detection percentage per layer, Gate 1 decisions, boundary coverage, the impact analysis, and the similarities needed to calibrate the duplicate search.</p>
+ <p class="dek">Two samples with planted errors and answer keys: a <b>development sample</b> (online banking, 32 stories) used to develop and tune the toolkit, and an <b>unseen hold-out sample</b> (vehicle body functions, 25 stories, 18 defects, also "shall" requirements and technical units) used only to measure whether it generalises. Both also exist as Excel backlogs. The development sample (English and German, 7 pages) contains planted errors of every kind: 21 requirement defects, PDF pitfalls (table, page break, headers and footers, two stories in one section), hard boundaries (0.01 EUR, dates) and a version 2 with changed, editorial, deleted, split, moved and added stories. <code>banking_catalog.yaml</code> is the answer key, generated from the same script as the PDFs. <code>aiqa evaluate</code> and the <b>Evaluate</b> workflow compare a run with it and report every defect as found or missed, the defect detection percentage per layer, Gate 1 decisions, boundary coverage, the impact analysis, and the similarities needed to calibrate the duplicate search. In the full stage it separates the test cases the agents <b>generated</b> from those Gate 2 <b>kept</b>, counts negative cases and missing pre- or postconditions, lists the judge's reasons for the lowest scores, and diagnoses missing boundary values. A time budget, a design limit and an answer length limit keep a run within the 5-hour limit of the free runner; an error is reported together with the results so far.</p>
  <table class="stack">
-  <thead><tr><th>Measure</th><th class="num">Mock (offline)</th><th class="num">qwen2.5:3b, first run</th></tr></thead>
+  <thead><tr><th>Measure</th><th class="num">Development sample, qwen2.5:3b (first → best run)</th><th class="num">qwen2.5:7b</th><th class="num">Hold-out sample, qwen2.5:3b</th></tr></thead>
   <tbody id="evalRows"></tbody>
  </table>
- <p class="note">The first real run led to the code checks above; the next run measures their effect.</p>
+ <p class="note">Each development run led to code checks described above; the hold-out sample is never used for tuning, so its lower numbers show how far the checks generalise. Full list of planted defects: docs/PLANTED-DEFECTS.md.</p>
 </div></section>
 
 <section class="band" id="tools" style="padding-top:0"><div class="wrap">
@@ -336,7 +336,7 @@ h+=[[520,'Gate 1','score ≥ 70'],[1000,'Gate 2','judge ≥ 4/5']].map(([cx,t,s]
 /* human dotted links */
 h+=['M520 88V218','M700 88V215','M1000 88V218','M1160 88V215'].map(d=>`<path class="hl" d="${d}"/>`).join('');
 /* outputs */
-const outs=[[130,'requirements.json','validated stories'],[290,'Review report','findings, severity'],[450,'Test conditions','priority, linked stories'],[610,'Test cases','CSV · XLSX · JSON'],[770,'Traceability','story→condition→case'],[930,'Tool ranking','scores, evidence'],[1090,'Completion report','HTML · XLSX']];
+const outs=[[130,'requirements.json','validated stories'],[290,'Review report','findings, severity'],[450,'Test conditions','priority, linked stories'],[610,'Test case list','pos./neg. · pre & post'],[770,'Traceability','story→condition→case'],[930,'Tool ranking','scores, evidence'],[1090,'Completion report','HTML · XLSX']];
 h+=`<path class="ln" d="M1230 248H1242V550H200"/>`;
 h+=outs.map(([x])=>`<path class="ln" d="M${x+70} 550V570" marker-end="url(#ah)"/>`).join('');
 h+=outs.map(([x,t,s])=>box(x,574,140,56,t,s)).join('');
@@ -357,8 +357,8 @@ fill('agentRows',[
  ['1 · Review','Stories → findings + testability score','rule_check (code), find_similar_stories (RAG + one model call per candidate pair), checklist_review, retrieve_context, check_numbers (code), check_consistency','Static testing, checklist-based review (ch. 3)','Rule findings have a fixed severity; model findings must quote the story (else minor), repeats of a rule finding are merged, claims of missing parts are left to the rules; the score is computed from the findings by code'],
  ['2 · Rewrite','Failed stories → proposed Given/When/Then + questions','retrieve_glossary, rewrite_story','Shift left, early defect removal (ch. 2.1, 3.1)','Only proposes; never edits your requirement; never invents numbers'],
  ['3 · Test analysis','Approved stories → test conditions with linked stories, priority and reason','retrieve_domain_rules, retrieve_defect_history (RAG), propose_conditions (one LLM call per batch of stories), merge_similar, prioritise, check_analysis (code)','Test analysis: test conditions from the test basis (ch. 1.4, 4.1); risk-based prioritisation (ch. 5.2)','Every acceptance criterion and business rule covered by a condition (code check); near-identical conditions of several stories are merged into one; priority high when a past defect hit the same behaviour; a person approves the conditions'],
- ['4 · Test design','Approved test conditions → test cases with technique and reason','analyse_story, retrieve_domain_rules, retrieve_similar_tests, design_plan (one LLM call chooses the techniques), gen_ep, gen_bva, gen_decision_table, gen_state_transition, gen_atdd, check_coverage','Black-box techniques (ch. 4.2), ATDD (ch. 4.5)','Max 6 generation calls per story; reason for each technique recorded; every case links to a condition (invalid links replaced by the closest condition); conditions without a case are closed with acceptance tests'],
- ['5 · Quality judge','Test cases → scores + feedback','validate_schema, find_duplicates, score_cases (one LLM call per story), code checks','Reviewing testware; the test oracle problem','Code caps the score: vague or generic expected result max 3, case fits another story max 2; duplicates across rounds are removed'],
+ ['4 · Test design','Approved test conditions → test case list: positive and negative cases with objective, preconditions, actions and test data, expected result, postconditions','analyse_story, retrieve_domain_rules, retrieve_similar_tests (only the same topic), design_plan (one LLM call chooses the techniques), gen_ep, gen_bva, gen_decision_table, gen_state_transition, gen_atdd, check_coverage, check_boundaries, check_negative','Test analysis and design: black-box techniques (ch. 4.2), ATDD (ch. 4.5), test cases (ch. 1.4)','Every generation call knows the cases already written; every condition that can be violated gets a negative case; every limit gets both boundary values (missing ones are created by code); every case links to a condition; model answers are normalised before they are stored'],
+ ['5 · Quality judge','Test cases → scores + feedback','validate_schema, find_duplicates, score_cases (one LLM call per story), code checks','Reviewing testware; the test oracle problem','Code caps the score: vague or generic expected result max 3, case fits another story max 2, no precondition or no postcondition max 4; duplicates across rounds are removed and hand their condition links to the kept case'],
  ['6 · Tool selection','Tool group → ranking with evidence','run_benchmark, measure, normalise, rank, retrieve_tool_docs','Tool selection and pilot project (ch. 6.2)','Same task, same hardware, 3 runs; failed tool = no score. Speed, cost and quality come only from measured runs; docs only explain results and feed the effort score, and every value is labelled measured or from documentation']]);
 fill('profileRows',[
  ['laptop (your PC default)','Python venv, Streamlit GUI, mock LLM, unit tests, Qdrant local mode + small embedding model; optional Ollama app with Qwen 2.5 1.5B','~1.5–2 GB','Your PC, no Docker'],
@@ -426,13 +426,16 @@ fill('verRows',[
  R.innerHTML=g;
 }
 fill('evalRows',[
- ['Stories extracted','32/32','32/32'],
- ['Criteria copied correctly','32/32','25/32'],
- ['Rule-layer defects','14/14','6/7 (smaller answer key then)'],
- ['Defects only a real model can find','1/5','2/6'],
- ['Duplicates','0/2 (needs the real embedding model)','0/2'],
- ['Gate 1 decisions as expected','22/24','23/24'],
- ['Impact analysis version 2','32/32','17/32']]);
+ ['Stories extracted','32/32 → 32/32','32/32','25/25'],
+ ['Criteria copied correctly','25/32 → 32/32','32/32','25/25'],
+ ['Defect detection percentage','60 % → 90.5 %','95.2 % (2 runs)','50 – 61 % (4 runs)'],
+ ['Defects only a real model can find','2/6 → 3/5','4/5','1–2/5'],
+ ['Duplicates (RAG)','0/2 → 2/2','2/2','1/2'],
+ ['Gate 1 decisions as expected','23/24 → 24/24','22–23/24','12–13/18'],
+ ['Impact analysis version 2','17/32 → 32/32','–','24/25'],
+ ['Boundary values generated (first 10 stories)','10/15 → 15/15','–','4/6'],
+ ['Negative cases / cases without pre- or postcondition','–','–','22 of 53 / 1 of 53'],
+ ['Gate 2 passed (first 10 stories, no retries)','2/10 → 1–4/10','–','3/10']]);
 fill('checkRows',[
  ['PDF import','Criteria copied word for word from the bullet points; tables read once in place; headers, footers and unreadable bullet glyphs removed; ID kept from the heading','The model cannot merge, split or translate criteria'],
  ['PDF import','A role or benefit is kept only if the section has an "As a …" / "so that …" clause; a single story the model split is kept as one','No invented parts; splitting stays the author\'s decision'],
@@ -458,7 +461,7 @@ fill('reportRows',[
  ['9 · Deviations and impediments','Failed runs, tools that could not be benchmarked, incomplete Excel rows','Code'],
  ['10 · Remaining risks','Stories passed only by override, conditions without a case, low-scoring areas, AI limitations','Code'],
  ['11 · AI usage and audit trail','Model and prompt versions, tokens, time, every human decision','Code'],
- ['12 · Testware produced','XLSX (sheets: test cases, test conditions, traceability), CSV, JSON, report','Code'],
+ ['12 · Testware produced','Test case list in XLSX and CSV (TC_ID, TC_Type, TC_Status, Title, Description, Precondition, Action, Expected result, Postcondition, Story ID, Test condition IDs, Technique, Priority, Judge score), sheets for test conditions and traceability, JSON, report','Code'],
  ['13 · Lessons learned','Recurring requirement problems, condition edits at the review, techniques that needed retries','Code']]);
 fill('colRows',[
  ['Title','Yes','Name, Summary, Story'],
@@ -479,7 +482,7 @@ fill('humanRows',[
  ['Change report','For a new PDF version: added, changed and deleted stories, and the test cases they affect','Approve the impact analysis, or mark a change as editorial so its tests stay valid','Version, decision and reason'],
  ['Gate 1 review','Each failed story, its findings and the rewrite agent\'s proposal side by side','Accept the rewrite, edit it, or override the gate with a reason','Decision, reason, user, time'],
  ['Conditions review','Test conditions from the test analysis agent: linked stories, priority and reason, coverage of every criterion','Approve, edit, merge or remove conditions before test design starts (a removal or merge needs a reason)','Per-condition decision and reason'],
- ['Gate 2 review','Generated test cases grouped by test condition, with story, technique and judge scores; Gate 2 fails a story while one of its conditions has no case','Keep, edit or reject each case; request another round','Per-case verdict, used to improve prompts'],
+ ['Gate 2 review','Generated test cases grouped by test condition: type (positive/negative), objective, precondition, action, expected result, postcondition, judge score; Gate 2 fails a story while one of its conditions has no case','Keep, edit or reject each case (also type, pre- and postcondition); set TC_Status later; request another round','Per-case verdict; TC_Status specified for kept cases, invalid for rejected ones'],
  ['Sign off','Completion report, traceability matrix, tool ranking and the AI-written summary','Approve "ready for test execution" and the tool choice, edit the summary, or send back','Approval stored in the report; in CI, a PR approval']]);
 document.getElementById('weights').innerHTML=[['Quality',40],['Speed',25],['Cost',20],['Effort',15]].map(([a,v])=>`<div class="w"><span>${a}</span><i style="width:${v*2.5}%"></i><b>${v}%</b></div>`).join('');
 document.getElementById('screens').innerHTML=[

@@ -7,7 +7,7 @@ A requirements PDF (free text, English and/or German) or an Excel sheet goes in.
 1. **extracts** the user stories, with page references, for you to confirm,
 2. **reviews** each story like an ISTQB static review (ambiguity, completeness, testability, consistency with domain documents) and stops vague stories at **Gate 1**,
 3. **derives test conditions** (ISTQB test analysis: *what* to test) from the approved stories; one condition can belong to several stories, and its priority is risk-based (story priority plus past defects found by **RAG**). You approve, edit, merge or remove them,
-4. **designs test cases** for the approved conditions with the technique that fits (equivalence partitioning, boundary value analysis, decision table, state transition, ATDD), using **RAG** over business rules and past tests; every case links to the conditions it covers,
+4. **designs test cases** for the approved conditions with the technique that fits (equivalence partitioning, boundary value analysis, decision table, state transition, ATDD), using **RAG** over business rules and past tests; every case is **positive or negative**, has **preconditions, actions, expected result and postconditions**, and links to the conditions it covers,
 5. **judges** every test case (correctness, duplicates, grounding in a source) and enforces **Gate 2** (including: every test condition has a test case),
 6. writes a **test design completion report** with three-level traceability (story → test condition → test case), and waits for your **sign-off**,
 7. runs an **impact analysis** when a new version of the PDF arrives and re-runs only what changed,
@@ -25,6 +25,41 @@ Everything runs without paid accounts: a rule-based **mock LLM** on a small lapt
 ![Gate 1 review](docs/img/gate1.png)
 
 ---
+
+## What's new
+
+The most important changes of the latest development rounds. Each was driven by a measured evaluation run and is
+covered by regression tests.
+
+**Test design output**
+* **Test conditions before test cases** (ISTQB test analysis): a new agent derives *what* to test from the approved
+  stories, a person approves, edits, merges or removes the conditions, and only then are test cases designed.
+  Traceability is now story → test condition → test case.
+* **A complete test case list**: each case has TC_ID, TC_Type (positive/negative), TC_Status, title, description
+  (test objective), precondition, action with test data, expected result and postcondition, plus the traceability
+  columns ([details](#the-test-case-list-output-of-test-design)). Exported as `test_cases.xlsx` and `.csv`.
+* **Negative test cases are ensured**: every test condition that can be violated gets at least one negative case.
+* **Boundary values are ensured** (2-value boundary value analysis): the limits in the criteria (at least, at most,
+  more than, between, "after 5 failed attempts" …) are read by code; values the model leaves out are created by code.
+
+**Quality of the AI's work (code checks around the model)**
+* The review only keeps findings the model can quote from the story; repeated checklist text and claims of
+  missing parts that are present are dropped; duplicates are confirmed by the model, and only the later story fails.
+* Test design uses only past tests and defects about the same topic as examples, and knows the cases already
+  written, so it repeats itself less and no longer copies tests of other stories.
+* Model answers are read robustly (text instead of lists, scores like "4/5"), and a failed model call (e.g. a
+  timeout) skips only that call: a failed technique plan falls back to the rule-based choice, a failed review marks
+  the story for a person. Neither stops a run any more.
+
+**Measuring the toolkit honestly**
+* A **second, unseen sample** (vehicle body functions, 25 stories) measures generalisation; it is never used for
+  tuning ([hold-out sample](#hold-out-sample-does-it-work-on-documents-it-has-never-seen)).
+* All samples also exist as **Excel backlogs**; the **planted defects** are listed in
+  [`docs/PLANTED-DEFECTS.md`](docs/PLANTED-DEFECTS.md).
+* The evaluation separates what the agents **generated** from what Gate 2 **kept**, shows the judge's reasons for
+  the lowest scores, diagnoses missing boundary values, and reports an error together with the results so far.
+* Runs on the free GitHub runner fit their time limit: design for the first N stories, a time budget, and an answer
+  length limit per model call.
 
 ## Quick start (Windows, PowerShell)
 
@@ -114,18 +149,27 @@ The quality judge scores all test cases of a story in one call; cases missing fr
 `test_cases.xlsx` (sheet *Test cases*), `test_cases.csv` and the report contain one row per test case. Each row is
 a complete ISTQB test case: preconditions, actions (with test data), expected result and postconditions.
 
-| Column | Content |
-|---|---|
-| TC_ID | e.g. `TC-REQ-002-07` |
-| TC_Type | **positive** (valid input, rule fulfilled) or **negative** (invalid input, violated rule or limit, invalid transition) |
-| TC_Status | **specified** (designed and approved at Gate 2; set by the toolkit) · **not yet implemented** (approved, no test script yet) · **implemented** (script exists) · **productive** (in the regular regression suite) · **invalid** (rejected at Gate 2, or obsolete after a new requirements version) |
-| Title | short name of the case |
-| Description | the test objective: what the case checks and why |
-| Precondition | state before the test, one per line |
-| Action | numbered steps, then the test data (e.g. `value = 65`) |
-| Expected result | the overall expected result (with the expected result per step when there are several steps) |
-| Postcondition | state after the test, e.g. "account remains locked for 15 minutes" |
-| Story ID, Test condition IDs, Technique, Priority, Judge score | traceability story → condition → case, and the quality score |
+| Column | Content | Purpose |
+|---|---|---|
+| **TC_ID** | unique ID, e.g. `TC-REQ-002-07` (story and number) | refer to a case in defect reports, test runs and reviews |
+| **TC_Type** | **positive** (valid input, rule fulfilled) or **negative** (invalid input, violated rule or limit, invalid transition) | shows at a glance whether the error handling is tested, not only the happy path |
+| **TC_Status** | **specified** · **not yet implemented** · **implemented** · **productive** · **invalid** (see below) | follows the case through its life cycle, from design to the regression suite |
+| **Title** | short name, e.g. "Password with 65 characters" | find and discuss a case quickly |
+| **Description** | the test objective: what the case checks and why | lets a reviewer judge whether the case is needed, without reading the steps |
+| **Precondition** | state before the test, one per line, e.g. "customer is registered and logged out" | the tester can set up the system so the case gives a reliable result |
+| **Action** | numbered steps, then the test data (e.g. `value = 65`) | makes the case executable, by hand or as the basis for automation |
+| **Expected result** | the overall expected result (and the result per step when there are several) | the test oracle: decides pass or fail |
+| **Postcondition** | state after the test, e.g. "account remains locked for 15 minutes", "no password is stored" | checks side effects, and tells the tester what to reset before the next case |
+| **Story ID** | the story the case was designed for | traceability back to the requirement |
+| **Test condition IDs** | the test conditions the case covers | traceability story → test condition → test case; shows which conditions have no case |
+| **Technique** | equivalence partitioning, boundary value analysis, decision table, state transition or ATDD | shows why the case exists and which ISTQB technique produced it |
+| **Priority** | high, medium or low | decides which cases run first when time is short (risk-based testing) |
+| **Judge score** | 1–5 from the quality judge, after the code checks | shows how much the generated case can be trusted, and which ones to review first |
+
+**TC_Status values:** *specified* = designed and approved at Gate 2 (set by the toolkit) · *not yet implemented* =
+approved, no test script yet · *implemented* = a script exists · *productive* = in the regular regression suite ·
+*invalid* = rejected at Gate 2, or obsolete after a new requirements version (set by the toolkit). The toolkit only
+designs tests; a person sets the later states, in the Excel file or at Gate 2.
 
 How completeness is ensured:
 * **Negative cases**: the generator is told to write positive and negative cases (invalid partitions, decision table
@@ -305,19 +349,35 @@ code checks find. Choose it with **Actions → Evaluate → sample: body**.
 Gaps it showed stay open on purpose until they are found and fixed on a development sample; otherwise this sample
 would stop measuring generalisation.
 
-| Measure | banking (development), qwen2.5:3b | **body (hold-out), qwen2.5:3b, run 1** | body, run 2 | body, mock only |
-|---|---|---|---|---|
-| stories extracted | 32/32 | **25/25** | 25/25 | 18/25 ("shall" requirements, "möchte ich, dass …" and a story without "As a" are missed by the mock) |
-| defect detection | 76–95 % | **50 %** (rules 7/11, model 1/5, RAG 1/2) | 61.1 % (rules 9/11, model 1/5, RAG 1/2) | 38.9 % |
-| Gate 1 as expected | 22–24/24 | **13/18** | 12/18 | 10/14 |
-| impact analysis v2 | 32/32 | **24/25** | – | 18/18 |
-| IDs from the heading kept | yes (US-130) | **no** (BCM-WIN-07) | no | yes |
+Review stage (four runs with qwen2.5:3b on the hold-out sample; the development sample for comparison):
+
+| Measure | banking (development), qwen2.5:3b | **body (hold-out), qwen2.5:3b, 4 runs** | body, mock only |
+|---|---|---|---|
+| stories extracted | 32/32 | **25/25** in every run | 18/25 ("shall" requirements, "möchte ich, dass …" and a story without "As a" are missed by the mock) |
+| defect detection | 76–95 % | **50 – 61 %** (rules 7–9/11, model 1–2/5, RAG 1/2) | 38.9 % |
+| Gate 1 as expected | 22–24/24 | **12 – 13/18** | 10/14 |
+| impact analysis v2 | 32/32 | **24/25** | 18/18 |
+| IDs from the heading kept | yes (US-130) | **no** (BCM-WIN-07) | yes |
+
+Test design, first 10 approved stories, no retries (qwen2.5:3b):
+
+| Measure | banking (development) | **body (hold-out)** |
+|---|---|---|
+| cases generated, judge average | 35–55, 3.06–3.51 | **53, 3.45** |
+| negative cases / conditions with a negative case | – | **22 of 53 / 13 of 16** |
+| cases without precondition or postcondition | – | **1 of 53** |
+| boundary values generated | 15/15 (after the boundary check) | **4/6** |
+| Gate 2 passed | 1–4/10 | **3/10** |
 
 Gaps the hold-out showed (recorded, not fixed): the number conflict rule misses limits in N and km/h; vague words
 such as "smoothly" are not in the word list; a German story with one English criterion is not reported; a story
 whose section shares a "so that" with another story hides its missing benefit; the model rates most findings
 *minor*, so stories that should fail Gate 1 pass; "200" → "200 mm" is called editorial; IDs like BCM-WIN-07 are
-not taken from the heading. **So the toolkit generalises clearly less than the banking numbers suggest.**
+not taken from the heading. In test design: the "belongs to another story" check fires falsely (18 times) where
+several stories share their vocabulary (window, door, lock); the boundary check reads "unter 9 V" with a step of 1
+(the key expects 8.9) and does not read "within 100 ms" or "ab … 9 V" as limits; and the call limit of 6 per story
+once blocked a request for a negative case. **So the toolkit generalises clearly less than the banking numbers
+suggest, for the review more than for test design.**
 
 ### Excel versions of the samples
 
@@ -383,11 +443,15 @@ Codespaces: `.devcontainer/` gives Python 3.12, Docker and the full stack (`dock
 | `AIQA_EMBEDDER` | `fastembed` (default), `hash` (offline tests) |
 | `AIQA_QDRANT_MODE` | `local` (default), `server` |
 | `AIQA_DATA` | data folder (runs, index, benchmarks) |
+| `AIQA_LLM_TIMEOUT` | seconds per model call (default 300; 900 for 7B/8B models on a CPU) |
 
 ## Limitations (honest)
 
 * The **mock LLM** uses simple rules. It makes the pipeline, GUI and tests work offline, but its review and test design are far weaker than a real model's. Use Ollama (7B+) for real work.
 * Small local models (1.5B–3B) often return weaker JSON and German; expect retries and more edits at the gates.
+  qwen2.5:7b reached 95 % defect detection (model layer 4/5) on the development sample, but on the CPU runner a
+  single test design call can take more than 5 minutes, so the Evaluate workflow allows 15 minutes per call for
+  7B/8B models (`AIQA_LLM_TIMEOUT`).
   With qwen2.5:3b the review reaches 90 % defect detection on the extended sample, but its results vary from run to
   run (a defect found in one run can be missed in the next), and as quality judge it scores strictly (averages 2–3.5
   of 5), so Gate 2 often fails.
@@ -400,7 +464,8 @@ Codespaces: `.devcontainer/` gives Python 3.12, Docker and the full stack (`dock
   used by `aiqa evaluate` (defects, Gate 1, duplicates, impact), not by the retrieval test.
 * The **extended sample is both the measuring stick and the source of the fixes**: the code checks added after each
   evaluation were tested on it, so its scores are likely better than on unseen documents. Each fix is a general
-  rule, not a rule for one story; a second, unseen sample would measure this independently.
+  rule, not a rule for one story. The unseen hold-out sample measures this independently and shows clearly lower
+  numbers (see [hold-out sample](#hold-out-sample-does-it-work-on-documents-it-has-never-seen)).
 * CI/CD and UI-automation benchmark candidates are defined but experimental.
 * The **number conflict rule** reports one known false alarm in the sample: a postal code with 5 digits vs. the
   6-digit one-time code (both mention a "code"). It is labelled "possible conflict, please check".

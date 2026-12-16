@@ -112,7 +112,7 @@ class TestAnalysisAgent(ToolAgent):
                     ],
                     "context": [c for r in batch for c in rules.get(r.id, [])][:6],
                 }
-                out = self.llm.complete_json("analysis.conditions", payload, temperature=0.0)
+                out = self.ask("analysis.conditions", payload, {"conditions": []}, temperature=0.0)
                 raw += [c for c in out.get("conditions", []) if isinstance(c, dict) and _text(c.get("title"))]
             self.raw = raw
             return {"conditions": len(raw)}

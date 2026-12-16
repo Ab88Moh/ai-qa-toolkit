@@ -80,22 +80,27 @@ class JudgeAgent(ToolAgent):
                 }
                 for c in self.cases
             ]
-            out = self.llm.complete_json(
-                "judge.batch", {"cases": compact, "story": story, "context": ctx}, temperature=0.0
+            out = self.ask(
+                "judge.batch",
+                {"cases": compact, "story": story, "context": ctx},
+                {"scores": []},
+                temperature=0.0,
             )
             by_id = {str(x.get("id")): x for x in out.get("scores", []) if isinstance(x, dict)}
             for c in self.cases:
                 if c.id in by_id:
                     apply(c, by_id[c.id])
                 else:
-                    apply(
-                        c,
-                        self.llm.complete_json(
-                            "judge.score",
-                            {"case": c.model_dump(mode="json"), "story": story, "context": ctx},
-                            temperature=0.0,
-                        ),
+                    one = self.ask(
+                        "judge.score",
+                        {"case": c.model_dump(mode="json"), "story": story, "context": ctx},
+                        {},
+                        temperature=0.0,
                     )
+                    if one:
+                        apply(c, one)
+                    elif "not scored: the model call failed" not in c.judge_notes:
+                        c.judge_notes.append("not scored: the model call failed")
             capped = code_checks()
             scores = [
                 c.judge_score for c in self.cases if c.judge_score is not None and c.status != "rejected"

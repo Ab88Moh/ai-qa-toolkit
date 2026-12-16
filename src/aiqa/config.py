@@ -92,6 +92,7 @@ _ENV = {
     "AIQA_PROVIDER": ("llm", "provider"),
     "AIQA_MODEL": ("llm", "model"),
     "AIQA_OLLAMA_URL": ("llm", "ollama_url"),
+    "AIQA_LLM_TIMEOUT": ("llm", "timeout_s"),
     "AIQA_EMBEDDER": ("embedding", "provider"),
     "AIQA_QDRANT_MODE": ("qdrant", "mode"),
     "AIQA_QDRANT_URL": ("qdrant", "url"),

@@ -17,7 +17,7 @@ import time
 from collections.abc import Callable
 from typing import Any
 
-from ..llm import LLM
+from ..llm import LLM, LLMError
 from ..llm.mock import agent_decide
 from ..schemas import AgentStep
 
@@ -60,6 +60,15 @@ class ToolAgent:
             if h["action"] == action:
                 return h["result"]
         return default
+
+    def ask(self, task: str, payload: dict[str, Any], default: dict[str, Any], **kw: Any) -> dict[str, Any]:
+        """One model call. If it fails (timeout, network, broken answer), log it and return `default`, so one failed
+        call does not stop the whole run; the evaluation and the run monitor show the failed calls."""
+        try:
+            return self.llm.complete_json(task, payload, **kw)
+        except LLMError as e:
+            self.log(AgentStep(agent=self.name, action="llm_failed", summary=f"{task}: {str(e)[:160]}"))
+            return dict(default)
 
     def call(
         self,

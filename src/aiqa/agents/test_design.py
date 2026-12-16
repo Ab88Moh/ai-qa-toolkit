@@ -112,7 +112,7 @@ class TestDesignAgent(ToolAgent):
                 ctx = self.last("retrieve_domain_rules", []) + [
                     {"id": x["id"], "text": x["text"]} for x in self.last("retrieve_similar_tests", [])
                 ]
-                out = self.llm.complete_json(
+                out = self.ask(
                     "design.generate",
                     {
                         "story": story,
@@ -134,6 +134,7 @@ class TestDesignAgent(ToolAgent):
                         ][:3],
                         "feedback": self.feedback,
                     },
+                    {"cases": []},
                 )
                 self._add(t, out.get("cases", []))
                 return out
@@ -385,7 +386,7 @@ class TestDesignAgent(ToolAgent):
         self.call(tools, "retrieve_domain_rules", why="Business rules may define boundaries.")
         self.call(tools, "retrieve_similar_tests", why="Reuse proven tests as examples.")
         before = self.llm.usage.tokens
-        plan = self.llm.complete_json(
+        plan = self.ask(
             "design.plan",
             {
                 "story": self.req.model_dump(include=STORY_FIELDS),
@@ -397,6 +398,7 @@ class TestDesignAgent(ToolAgent):
                     for c in self.conditions
                 ],
             },
+            {},
             temperature=0.0,
         )
         chosen = [
@@ -413,15 +415,15 @@ class TestDesignAgent(ToolAgent):
                     summary=f"{p['technique']}: skipped by code, the model's own reason says it does not apply",
                 )
             )
+        if not chosen:  # the model gave nothing usable: fall back to the rule-based choice
+            chosen = [
+                {"technique": t, "why": "fallback rule"} for t in choose_techniques(analysis, self.techniques)
+            ]
         bva = "boundary_value_analysis"
         if bva in self.techniques and not any(p["technique"] == bva for p in chosen):
             limits = [c for c in self.req.acceptance_criteria + self.req.business_rules if LIMIT.search(c)]
             if limits:  # ISTQB 4.2.2: a numeric limit has boundaries, and defects cluster there
                 chosen.append({"technique": bva, "why": f"code rule: numeric limit in '{limits[0][:60]}'"})
-        if not chosen:  # the model gave nothing usable: fall back to the rule-based choice
-            chosen = [
-                {"technique": t, "why": "fallback rule"} for t in choose_techniques(analysis, self.techniques)
-            ]
         first = True
         for p in chosen:
             self.call(

@@ -69,9 +69,10 @@ class ReviewAgent(ToolAgent):
                 if (
                     pair not in self._pairs
                 ):  # similar topic is not yet the same requirement: the model decides
-                    self._pairs[pair] = self.llm.complete_json(
+                    self._pairs[pair] = self.ask(
                         "review.duplicate",
                         {"story": r.text(), "other": h["text"]},
+                        {"duplicate": False, "reason": "not checked: the model call failed"},
                         temperature=0.0,
                     )
                 d = self._pairs[pair]
@@ -100,7 +101,17 @@ class ReviewAgent(ToolAgent):
             return {"findings": out[:2], "candidates": checked}
 
         def checklist_review() -> dict[str, Any]:
-            return self.llm.complete_json("review.story", {"story": story})
+            failed = {  # without the AI review the story must not pass Gate 1 unseen
+                "findings": [
+                    {
+                        "type": "completeness",
+                        "severity": "critical",
+                        "text": "The AI review could not be done (model call failed): a person must review this story.",
+                        "evidence": "",
+                    }
+                ]
+            }
+            return self.ask("review.story", {"story": story}, failed)
 
         def retrieve_context() -> list[dict[str, Any]]:
             if self.store is None:
@@ -115,7 +126,7 @@ class ReviewAgent(ToolAgent):
             ctx = self.last("retrieve_context", [])
             if not ctx:
                 return {"findings": []}
-            return self.llm.complete_json("review.consistency", {"story": story, "context": ctx})
+            return self.ask("review.consistency", {"story": story, "context": ctx}, {"findings": []})
 
         return {
             "rule_check": rule_check,
