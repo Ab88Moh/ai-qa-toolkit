@@ -364,8 +364,19 @@ def evaluate(
             and c.judge_notes
             and not any(CRITICISM.search(n) for n in c.judge_notes)
         ]
+        titles = {r.id: r.title for r in s.requirements}
+        other = []
+        for c in s.cases:
+            for n in c.judge_notes:
+                m = re.search(r"another story\? \(([^)]+)\)", n)
+                if m and len(other) < 6:
+                    named = ", ".join(f"{x} {titles.get(x, '')}" for x in m.group(1).split(", "))
+                    other.append(
+                        f"{by_key.get(c.req_id, c.req_id)} {c.title[:50]} → {c.expected_result[:50]} | named: {named[:60]}"
+                    )
         res["diagnostics"] = {
             "boundaries": diag,
+            "other_story_examples": other,
             "judge_low_score_without_criticism": len(contradicting),
             "judge_examples": [
                 f"{by_key.get(c.req_id, c.req_id)} {c.judge_score} {c.title[:50]} | {' / '.join(c.judge_notes)[:120]}"
@@ -595,6 +606,11 @@ def render(res: dict[str, Any]) -> str:
         lines.append(
             f"  judge: {d['judge_low_score_without_criticism']} cases scored 2 or lower although no note criticises them"
         )
+        if d.get("other_story_examples"):
+            lines.append(
+                "  'belongs to another story' examples (case → expected | story named by the check):"
+            )
+            lines += [f"        {e}" for e in d["other_story_examples"]]
         lines += [f"        {e}" for e in d["judge_examples"]]
     if "design" in res:
         lines += [

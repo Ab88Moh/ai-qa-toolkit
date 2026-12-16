@@ -154,6 +154,25 @@ class JudgeAgent(ToolAgent):
                     counts["duplicate"] += 1
                     continue
                 earlier.append((c.id, key))
+            # the judge model recognised a repeat that the text comparison missed (other wording or technique):
+            # remove it like a code-found duplicate, so it does not lower the story's Gate 2 average
+            ids = {x.id: x for x in [*self.existing, *self.cases]}
+            for c in self.cases:
+                if c.status == "rejected":
+                    continue
+                for n in c.judge_notes:
+                    m = re.search(r"duplicate of\s+(TC-[\w-]+?)\b[.)]?$|duplicate of\s+(TC-[\w-]+)", n, re.I)
+                    ref = (m.group(1) or m.group(2)).rstrip(".") if m else None
+                    if not ref or n.startswith("code check:") or ref == c.id:
+                        continue
+                    kept = ids.get(ref)
+                    if kept is None or kept.status == "rejected" or kept.req_id != c.req_id:
+                        continue
+                    kept.condition_ids = list(dict.fromkeys(kept.condition_ids + c.condition_ids))
+                    cap(c, 2.0, f"duplicate of {ref} (found by the judge)")
+                    c.status = "rejected"
+                    counts["duplicate"] += 1
+                    break
             return counts
 
         def find_gaps() -> dict[str, Any]:

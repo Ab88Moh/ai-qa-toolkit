@@ -43,10 +43,14 @@ covered by regression tests.
   more than, between, "after 5 failed attempts" …) are read by code; values the model leaves out are created by code.
 
 **Quality of the AI's work (code checks around the model)**
-* The review only keeps findings the model can quote from the story; repeated checklist text and claims of
-  missing parts that are present are dropped; duplicates are confirmed by the model, and only the later story fails.
+* The review only keeps findings the model can quote from the story; repeated checklist text, claims of missing
+  parts that are present, and "findings" that say an item is fine ("no contradiction", "single need") are dropped;
+  small findings without any evidence stay visible but do not lower the score; duplicates are confirmed by the
+  model, and only the later story fails.
 * Test design uses only past tests and defects about the same topic as examples, and knows the cases already
-  written, so it repeats itself less and no longer copies tests of other stories.
+  written, so it repeats itself less and no longer copies tests of other stories. A case the judge names as a
+  repeat of another case ("Duplicate of TC-…") is removed like a word-for-word copy, so repeats no longer pull a
+  story's Gate 2 average down.
 * Model answers are read robustly (text instead of lists, scores like "4/5"), and a failed model call (e.g. a
   timeout) skips only that call: a failed technique plan falls back to the rule-based choice, a failed review marks
   the story for a person. Neither stops a run any more.

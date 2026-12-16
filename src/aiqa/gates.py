@@ -5,12 +5,16 @@ from __future__ import annotations
 from .config import GatesCfg
 from .schemas import GateResult, Requirement, ReviewResult, TestCase, TestCondition
 
+NOT_COUNTED = "(no evidence: not counted in the score)"
 SEV_PENALTY = {"critical": 35, "major": 15, "minor": 5}
 
 
 def score(findings: list) -> int:
     """Testability score 0-100, computed from the findings so every lost point has a reason."""
-    return max(0, 100 - sum(SEV_PENALTY[str(f.severity)] for f in findings))
+    counted = [
+        f for f in findings if not str(f.text).endswith(NOT_COUNTED)
+    ]  # small findings without evidence
+    return max(0, 100 - sum(SEV_PENALTY[str(f.severity)] for f in counted))
 
 
 def gate1(reqs: list[Requirement], reviews: dict[str, ReviewResult], cfg: GatesCfg) -> GateResult:

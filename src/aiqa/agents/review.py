@@ -6,7 +6,7 @@ import re
 from typing import Any
 
 from .. import checks
-from ..gates import SEV_PENALTY, score
+from ..gates import NOT_COUNTED, SEV_PENALTY, score
 from ..schemas import Finding, Requirement, ReviewResult
 from .base import ToolAgent
 
@@ -198,13 +198,24 @@ class ReviewAgent(ToolAgent):
                 f["drop"] = "missing parts are checked by rules"
             elif echoes_checklist(str(f.get("text", ""))):
                 f["drop"] = "the model repeated a checklist instruction instead of a finding"
+            elif NO_PROBLEM.search(str(f.get("text", ""))):
+                f["drop"] = "the model reported that a checklist item is fine"
+        for f in (
+            checklist + consistency
+        ):  # a small finding the model cannot point to in the story stays visible,
+            # but does not lower the score (a 7B model reported one such finding per checklist item)
+            if str(f.get("severity")) == "minor" and not str(f.get("evidence", "")).strip():
+                f["no_evidence"] = True
         raw = rules + [f for f in llm if isinstance(f, dict) and not f.get("drop") and not same_as_rule(f)]
         findings: list[Finding] = []
         for f in raw:
             try:
                 findings.append(
                     Finding(
-                        type=f["type"], severity=f["severity"], text=f["text"], evidence=f.get("evidence", "")
+                        type=f["type"],
+                        severity=f["severity"],
+                        text=f["text"] + (f" {NOT_COUNTED}" if f.get("no_evidence") else ""),
+                        evidence=f.get("evidence", ""),
                     )
                 )
             except (KeyError, ValueError):
@@ -218,7 +229,7 @@ class ReviewAgent(ToolAgent):
                 )
             )
         for f in findings:
-            f.penalty = SEV_PENALTY[str(f.severity)]
+            f.penalty = 0 if f.text.endswith(NOT_COUNTED) else SEV_PENALTY[str(f.severity)]
         return ReviewResult(req_id=req.id, score=score(findings), findings=findings)
 
 
@@ -262,3 +273,12 @@ def echoes_checklist(text: str) -> bool:
     """A 'finding' that copies a checklist instruction ("every criterion has an observable, measurable result")."""
     t = re.sub(r"\s+", " ", text.lower())
     return any(p in t for p in _checklist_phrases())
+
+
+NO_PROBLEM = re.compile(  # the model states that an item is fine: not a finding
+    r"^\W*(no (contradictions?|conflicts?|issues?|problems?|implementation details?|ambiguit(y|ies)|vague \w+|findings?"
+    r"|scope issues?)|(a )?single need|one need|(is|are) (testable|measurable|unambiguous|consistent)|none|n/?a"
+    r"|not applicable|fine|ok|kein(e|en)? (widerspruch|befund|problem\w*))\b\W*$"
+    r"|^\W*(no (contradictions?|conflicts?|issues?|problems?))\b",
+    re.I,
+)
