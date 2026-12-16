@@ -278,7 +278,9 @@ again. The Evaluate workflow now designs the first N approved stories (default 1
 (retries 0 by default), prints the review results before test design starts, and skips techniques the model itself
 calls "not applicable". The second full-stage run hung while designing the third story; since then every Ollama answer is
 limited to 2048 tokens (`llm.max_tokens`), calls slower than 60 s are logged, and a time budget (`--time-budget`,
-230 min in the workflow) leaves out the stories not yet designed or judged, so the evaluation always writes its result.
+230 min in the workflow) stops test design after three quarters of the budget and judging at its end, so the evaluation always writes
+its result: stories not designed in time are left out, stories designed but not judged in time stay in the
+measurement and fail Gate 2.
 
 First complete full-stage run (qwen2.5:3b, first 10 approved stories, no retries): 12 test conditions (22/23
 criteria covered), judge average 4.0 over 21 kept cases, but Gate 2 passed only 2/10. The code checks removed 14

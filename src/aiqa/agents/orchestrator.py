@@ -78,16 +78,25 @@ class Orchestrator:
         self.on_step = on_step or (lambda st: None)
         self.progress = progress or (lambda step: None)  # e.g. print each step in the CLI
         self.mode = settings.agents.decide_mode
-        self.deadline: float | None = None  # time.monotonic() value; after it, no further story is designed
+        self.deadline: float | None = None  # time.monotonic() value; after it, no further story is judged
+        self.design_deadline: float | None = None  # earlier: leaves time to judge what was designed
 
     def _out_of_time(self, s: RunState, stage: str, todo: list[str]) -> bool:
-        """At the deadline, the stories not yet done leave this run (with a note), so the run can still finish."""
-        if self.deadline is None or time.monotonic() < self.deadline or not todo:
+        """Test design: at the design deadline, stories not yet designed leave this run (with a note).
+        Judging: at the deadline, stories not yet judged stay in the run unscored and fail Gate 2, so they still
+        count in the measurement. Either way the run can finish."""
+        deadline = (self.design_deadline or self.deadline) if stage == "test design" else self.deadline
+        if deadline is None or time.monotonic() < deadline or not todo:
             return False
-        s.approved_ids = [r for r in s.approved_ids if r not in todo]
-        self._note(
-            s, "orchestrator", "time_budget", f"time budget reached in {stage}: left out {', '.join(todo)}"
-        )
+        if stage == "test design":
+            s.approved_ids = [r for r in s.approved_ids if r not in todo]
+            msg = f"time budget reached in {stage}: left out {', '.join(todo)}"
+        else:
+            for c in s.cases:
+                if c.req_id in todo and c.judge_score is None and c.status == "proposed":
+                    c.judge_notes.append("not judged (time budget)")
+            msg = f"time budget reached in {stage}: not judged, Gate 2 fails for {', '.join(todo)}"
+        self._note(s, "orchestrator", "time_budget", msg)
         return True
 
     def _log(self, state: RunState) -> Callable[[AgentStep], None]:

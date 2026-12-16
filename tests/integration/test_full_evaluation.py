@@ -339,3 +339,34 @@ def test_a_boundary_request_names_each_value_and_its_side(store, reqs_v1):
 
     TestDesignAgent(Spy(), store).design(by_title(reqs_v1, "Password rules"))
     assert any(q.startswith("boundary value 65 (outside, above 'at most 64')") for q in asked)
+
+
+def test_stories_out_of_judging_time_stay_in_the_run_and_fail_gate2(ws):
+    import time
+
+    from aiqa import decisions as D
+
+    s = ws.import_file(V1, max_stories=6)
+    ws.confirm(s)
+    orch = ws.orchestrator()
+    point = orch.run(s)
+    while point != "conditions_review":
+        D.gate1_done(s)
+        point = orch.run(s)
+    D.conditions_done(s)
+    approved = list(s.approved_ids)
+    orch.design_deadline = time.monotonic() + 3600  # design has time ...
+    orch._do_design(s)
+    orch.deadline = time.monotonic() - 1  # ... judging has none
+    orch._do_judge(s)
+    orch._do_gate2(s)
+    assert s.approved_ids == approved  # nothing disappears from the measurement
+    assert set(s.gate2.failed_ids) == set(approved)
+    assert any("not judged (time budget)" in c.judge_notes for c in s.cases)
+    assert any("not judged, Gate 2 fails" in x.summary for x in s.log if x.action == "time_budget")
+
+
+def test_evaluation_keeps_a_quarter_of_the_budget_for_judging(ws):
+    lines = []
+    evaluate(ws, V1, CATALOG, "review", progress=lines.append, time_budget_min=200)
+    assert any("test design stops after 150 min, judging after the full budget" in m for m in lines)

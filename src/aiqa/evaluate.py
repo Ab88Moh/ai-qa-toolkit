@@ -132,7 +132,11 @@ def evaluate(
     ws.llm.on_slow = lambda msg: say(f"{'llm':13} {msg}")
     if time_budget_min:
         orch.deadline = started + time_budget_min * 60
-        say(f"time budget: {time_budget_min:g} min; after it no further story is designed or judged")
+        orch.design_deadline = started + 0.75 * time_budget_min * 60  # the last quarter is kept for judging
+        say(
+            f"time budget: {time_budget_min:g} min; test design stops after {0.75 * time_budget_min:g} min, "
+            "judging after the full budget"
+        )
     while allowed_steps(s, ws.settings.gates.max_retries)[0] in ("review", "gate1"):
         step = allowed_steps(s, ws.settings.gates.max_retries)[0]
         getattr(orch, f"_do_{step}")(s)
@@ -557,7 +561,7 @@ def render(res: dict[str, Any]) -> str:
     if "design_limit" in res:
         lines += ["", f"Note: {res['design_limit']}"]
     if res.get("left_out"):
-        lines += [f"Note: time budget reached; left out: {res['left_out']}"]
+        lines += [f"Note: {res['left_out']}"]
     if "generated" in res:
         g = res["generated"]
         lines += [

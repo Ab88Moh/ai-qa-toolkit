@@ -36,7 +36,7 @@ on:
         description: "Stage full: Gate 2 design retries (0 = measure the first design; each retry repeats design and judge)"
         default: "0"
       time_budget:
-        description: "Minutes after which no further story is designed or judged, so results are written before the 5-hour limit"
+        description: "Minutes for the evaluation: test design stops after 3/4 of it, judging at its end; results are written before the 5-hour limit"
         default: "230"
 
 permissions:
