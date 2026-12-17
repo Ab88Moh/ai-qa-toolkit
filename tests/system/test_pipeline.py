@@ -8,10 +8,11 @@ from aiqa import decisions as D
 
 
 def run_v1(ws):
-    s = ws.import_file(SAMPLES / "requirements_v1.pdf")
+    s = ws.import_file(SAMPLES / "banking_requirements_v1.pdf")
     ws.confirm(s)
     assert ws.run(s) == "gate1_review"
-    assert s.gate1.failed_ids == ["REQ-003"]
+    # the planted defects of the development sample: 7 stories fail Gate 1 with the rule-based mock
+    assert s.gate1.failed_ids == ["REQ-003", "REQ-005", "REQ-007", "REQ-013", "REQ-016", "REQ-027", "REQ-029"]
     D.gate1_action(
         s,
         "REQ-003",
@@ -21,7 +22,10 @@ def run_v1(ws):
             "Given 9 minutes of inactivity, then a warning dialog is shown",
         ],
     )
-    assert ws.run(s) == "conditions_review"  # re-review passed, Gate 1 has no open failures
+    assert ws.run(s) == "gate1_review"  # REQ-003 now passes; the other six stay open
+    assert "REQ-003" in s.approved_ids
+    D.gate1_done(s)
+    assert ws.run(s) == "conditions_review"
     assert {r for c in s.live_conditions() for r in c.req_ids} == set(s.approved_ids)
     D.conditions_done(s)
     assert ws.run(s) == "gate2_review"
@@ -35,7 +39,9 @@ def run_v1(ws):
 def test_v1_end_to_end_with_report(ws):
     s = run_v1(ws)
     m = s.report["metrics"]
-    assert m["approved"] == 6 and m["coverage"] == 1.0 and m["ready"]
+    assert m["approved"] == 26 and m["coverage"] == 1.0
+    assert m["not_approved"] == ["REQ-005", "REQ-007", "REQ-013", "REQ-016", "REQ-027", "REQ-029"]
+    assert m["ready"] is False  # not ready while stories with defects are not approved
     files = ws.export(s)
     assert set(files) == {"xlsx", "csv", "json", "report_json", "html"}
     html = files["html"].read_text()
@@ -46,18 +52,18 @@ def test_v1_end_to_end_with_report(ws):
 
 def test_v2_impact_analysis(ws):
     v1 = run_v1(ws)
-    s = ws.import_file(SAMPLES / "requirements_v2.pdf", previous=v1)
+    s = ws.import_file(SAMPLES / "banking_requirements_v2.pdf", previous=v1)
     r = s.change_report
-    assert [x["id"] for x in r["changed"]] == ["REQ-001"]
-    assert [x["id"] for x in r["editorial"]] == ["REQ-002"]
-    assert r["deleted"] == ["REQ-003"] and r["added"] == ["REQ-007"]
-    assert sorted(r["unchanged"]) == ["REQ-004", "REQ-005", "REQ-006"]
+    assert sorted(x["id"] for x in r["changed"]) == ["REQ-001", "REQ-005", "REQ-007", "REQ-014"]
+    assert sorted(x["id"] for x in r["editorial"]) == ["REQ-002", "REQ-010"]
+    assert sorted(r["deleted"]) == ["REQ-013", "REQ-020", "REQ-028"] and len(r["added"]) == 4
+    assert len(r["unchanged"]) == 23
     assert r["suspect_cases"] and r["obsolete_cases"]
     ws.confirm(s)
     assert ws.run(s) == "approve_changes"
     D.approve_changes(s)
     point = ws.run(s)
-    assert set(s.reviews) >= {"REQ-001", "REQ-007"}
+    assert set(s.reviews) >= {"REQ-001", *r["added"]}
     assert any(f.type == "consistency" for f in s.reviews["REQ-001"].findings)  # 5 attempts vs policy: 3
     assert point in ("gate1_review", "conditions_review")
     # conditions follow their stories: changed story -> suspect, deleted story -> obsolete
@@ -67,11 +73,11 @@ def test_v2_impact_analysis(ws):
     assert all(c.status == "approved" for c in s.conditions if c.req_ids == ["REQ-004"])
     # unchanged stories keep their approved tests; only changed/added stories get new ones
     assert all(c.status in ("kept", "edited") for c in s.cases if c.req_id == "REQ-004")
-    assert ws.search("Two-factor one-time code", k=1)[0]["story_id"] == "REQ-007"
+    assert ws.search("Order a new card online", k=1)[0]["story_id"] in r["added"]
 
 
 def test_send_back_from_sign_off(ws):
-    s = ws.import_file(SAMPLES / "requirements_v1.pdf")
+    s = ws.import_file(SAMPLES / "banking_requirements_v1.pdf")
     ws.confirm(s)
     ws.run(s)
     D.gate1_action(s, "REQ-003", "override", "accepted for the demo")

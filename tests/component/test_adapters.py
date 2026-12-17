@@ -8,15 +8,13 @@ from aiqa.adapters.pdf import split_sections
 from aiqa.lang import detect
 
 
-def test_pdf_extracts_all_six_stories(reqs_v1):
-    assert [r.title for r in reqs_v1] == [
-        "Account lockout",
-        "Password rules",
-        "Session timeout",
-        "Überweisungslimit",
-        "Überweisungsstatus",
-        "Reporting",
-    ]
+def test_pdf_extracts_all_32_stories(reqs_v1):
+    titles = [r.title for r in reqs_v1]
+    assert len(reqs_v1) == 32 and titles[:3] == ["Account lockout", "Password rules", "Session timeout"]
+    assert {"Überweisungslimit", "Überweisungsstatus", "Statement export", "Change postal address"} <= set(
+        titles
+    )
+    assert next(r for r in reqs_v1 if r.title == "Change postal address").id == "US-130"
 
 
 def test_pdf_story_fields_and_source(reqs_v1):
@@ -29,11 +27,11 @@ def test_pdf_story_fields_and_source(reqs_v1):
 
 def test_pdf_languages(reqs_v1):
     assert {r.title: r.lang for r in reqs_v1}["Überweisungslimit"] == "de"
-    assert by_title(reqs_v1, "Reporting").lang == "en"
+    assert by_title(reqs_v1, "Statement export").lang == "en"
 
 
 def test_shall_statement_without_role(reqs_v1):
-    r = by_title(reqs_v1, "Reporting")
+    r = by_title(reqs_v1, "Statement export")
     assert r.role == "" and r.goal.startswith("export account statements")
 
 
@@ -48,10 +46,12 @@ def test_line_wrapping_is_undone():
 
 
 def test_excel_known_columns(llm):
-    reqs, mapping = read_excel(SAMPLES / "stories.xlsx", llm)
+    reqs, mapping = read_excel(SAMPLES / "banking_requirements_v1.xlsx", llm)
     assert mapping["Acceptance criteria"] == "acceptance_criteria"
-    assert [r.id for r in reqs] == ["US-101", "US-102"] and not reqs[0].generated_id
-    assert len(reqs[0].acceptance_criteria) == 2 and reqs[1].lang == "de"
+    assert reqs[0].id == "BNK-01" and not reqs[0].generated_id
+    lockout = next(r for r in reqs if r.title == "Account lockout")
+    assert len(lockout.acceptance_criteria) == 2 and lockout.business_rules
+    assert next(r for r in reqs if r.title == "Überweisungslimit").lang == "de"
 
 
 def test_excel_unknown_column_uses_llm(llm):
@@ -60,8 +60,15 @@ def test_excel_unknown_column_uses_llm(llm):
     assert any("by LLM" in n for n in notes) or "Prio-Stufe" not in mapping
 
 
-def test_excel_template_is_empty(llm):
-    reqs, _ = read_excel(SAMPLES / "template.xlsx", llm)
+def test_excel_with_only_a_header_is_empty(llm, tmp_path):
+    from openpyxl import Workbook
+
+    wb = Workbook()
+    wb.active.append(
+        ["Story ID", "Title", "As a (role)", "I want (goal)", "So that (benefit)", "Acceptance criteria"]
+    )
+    wb.save(tmp_path / "empty.xlsx")
+    reqs, _ = read_excel(tmp_path / "empty.xlsx", llm)
     assert reqs == []
 
 

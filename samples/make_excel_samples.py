@@ -1,11 +1,10 @@
-"""Create Excel versions of the PDF samples, as a backlog export would look (one row per story).
+"""Create Excel versions of the banking samples, as a backlog export would look (one row per story).
 
 Run:  python samples/make_excel_samples.py      (needs reportlab, openpyxl and pyyaml)
 
 Writes, next to the PDFs:
-  requirements_v1.xlsx / _v2.xlsx           small sample (6 stories)
   banking_requirements_v1.xlsx / _v2.xlsx   development sample (32 stories), answer key banking_catalog.yaml
-  body_requirements_v1.xlsx / _v2.xlsx      hold-out sample (25 stories), answer key body_catalog.yaml
+  banking_unseen_requirements_v1.xlsx       unseen sample (24 stories), answer key banking_unseen_catalog.yaml
 
 The stories, the planted requirement defects and the version-2 changes are the same as in the PDFs; the answer
 keys apply unchanged. PDF pitfalls (tables, page breaks, headers and footers) do not exist in Excel. Every row has
@@ -18,8 +17,7 @@ import re
 from pathlib import Path
 
 import make_banking_samples as banking
-import make_body_samples as body
-import make_samples as small
+import make_banking_unseen_samples as unseen
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font
 
@@ -95,41 +93,8 @@ def story_rows(stories: list[dict], prefix: str) -> list[list[str]]:
     return rows
 
 
-# ------------------------------------------------------------------ small sample (free-text blocks)
-def small_rows(version: int, ids: dict[str, str]) -> list[list[str]]:
-    rows: list[list[str]] = []
-    heading, cur, mode = "", None, None
-    for kind, text in small.build(version):
-        if kind in ("h1", "h2"):
-            heading = re.sub(r"^\d+(\.\d+)*\s+", "", text)
-            cur = None
-            continue
-        m = re.search(r"(As an? .+|Als .+|The system shall .+)", text) if kind == "p" else None
-        if m:
-            role, goal, benefit = split_sentence(m.group(1))
-            title = heading
-            sid = ids.setdefault(title, f"REQ-{len(ids) + 1:03d}")
-            cur = [sid, title, role, goal, benefit, [], [], ""]
-            rows.append(cur)
-            mode = None
-        elif cur is not None and kind == "p":
-            if re.match(r"(Acceptance criteria|Akzeptanzkriterien)", text):
-                mode = 5
-            elif re.match(r"Business rules", text):
-                mode = 6
-            elif re.match(r"(Priority|Priorität):", text):
-                cur[7] = text.split(":", 1)[1].strip()
-        elif cur is not None and kind == "li" and mode:
-            cur[mode].append(text)
-    return [[*r[:5], "\n".join(r[5]), "\n".join(r[6]), r[7]] for r in rows]
-
-
 if __name__ == "__main__":
-    ids: dict[str, str] = {}
-    write(small_rows(1, ids), HERE / "requirements_v1.xlsx")
-    write(small_rows(2, ids), HERE / "requirements_v2.xlsx")
     write(story_rows(banking.STORIES, "BNK"), HERE / "banking_requirements_v1.xlsx")
     write(story_rows(banking.v2_stories(), "BNK"), HERE / "banking_requirements_v2.xlsx")
-    write(story_rows(body.STORIES, "BCM"), HERE / "body_requirements_v1.xlsx")
-    write(story_rows(body.v2_stories(), "BCM"), HERE / "body_requirements_v2.xlsx")
-    print("6 Excel files written")
+    write(story_rows(unseen.STORIES, "BKU"), HERE / "banking_unseen_requirements_v1.xlsx")
+    print("3 Excel files written")

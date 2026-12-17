@@ -10,7 +10,7 @@ from aiqa.llm.mock import MockLLM
 
 
 def full_run(ws):
-    s = ws.import_file(SAMPLES / "requirements_v1.pdf")
+    s = ws.import_file(SAMPLES / "banking_requirements_v1.pdf")
     ws.confirm(s)
     ws.run(s)
     D.gate1_done(s)
@@ -40,7 +40,7 @@ def test_design_plan_is_one_llm_call(store, reqs_v1):
 
 def test_judge_scores_a_story_in_one_call(store, reqs_v1):
     llm = MockLLM()
-    r = by_title(reqs_v1, "Reporting")
+    r = by_title(reqs_v1, "Statement export")
     cases, _ = TestDesignAgent(llm, store).design(r)
     before = llm.usage.calls
     JudgeAgent(llm, store).judge(r, cases)
@@ -56,7 +56,7 @@ def test_judge_falls_back_for_cases_missing_in_batch(store, reqs_v1):
             return out, a, b
 
     llm = Partial()
-    r = by_title(reqs_v1, "Reporting")
+    r = by_title(reqs_v1, "Statement export")
     cases, _ = TestDesignAgent(llm, store).design(r)
     JudgeAgent(llm, store).judge(r, cases)
     assert all(c.judge_score is not None for c in cases) and "judge.score" in llm.usage.by_task
@@ -64,13 +64,13 @@ def test_judge_falls_back_for_cases_missing_in_batch(store, reqs_v1):
 
 def test_progress_lines_and_skipped_sections():
     lines = []
-    reqs = read_pdf(SAMPLES / "requirements_v1.pdf", MockLLM(), progress=lines.append)
-    assert len(reqs) == 6
-    assert any(line.startswith("skip section '1 Introduction'") for line in lines)
+    reqs = read_pdf(SAMPLES / "banking_requirements_v1.pdf", MockLLM(), progress=lines.append)
+    assert len(reqs) == 32
+    assert any(line.startswith("skip section '8 Abbreviations'") for line in lines)
 
 
 def test_max_stories_and_readiness(ws):
-    s = ws.import_file(SAMPLES / "requirements_v1.pdf", max_stories=3)
+    s = ws.import_file(SAMPLES / "banking_requirements_v1.pdf", max_stories=3)
     assert len(s.active_reqs()) == 3 and s.requirements[5].status == "excluded"
     ws.confirm(s)
     steps = []

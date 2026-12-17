@@ -16,7 +16,7 @@ from ..llm.mock import judge_score
 from ..llm.ollama import OllamaLLM
 
 PLANTED = {"quickly", "reasonable", "user-friendly"}
-SAMPLE = Path(__file__).resolve().parents[3] / "samples" / "requirements_v1.pdf"
+SAMPLE = Path(__file__).resolve().parents[3] / "samples" / "banking_requirements_v1.pdf"
 
 
 def main() -> None:

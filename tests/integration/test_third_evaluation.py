@@ -59,7 +59,7 @@ class Run3(MockLLM):
 
 
 def test_clean_story_passes_despite_run3_style_findings(reqs_v1):
-    pw = by_title(reqs_v1, "Reporting")  # no lockout topic, no defect
+    pw = by_title(reqs_v1, "Statement export")  # no lockout topic, no defect
     rv = ReviewAgent(Run3(), store=None).review(pw)
     texts = " ".join(f.text for f in rv.findings)
     assert (
@@ -91,7 +91,7 @@ def test_unrelated_domain_finding_is_lowered_but_a_real_conflict_stays(store, re
     lock = by_title(reqs_v1, "Account lockout")
     rv = ReviewAgent(Conflict(), store).review(lock)
     assert any("security_policy" in f.text and str(f.severity) == "major" for f in rv.findings)
-    rv = ReviewAgent(Run3(), store).review(by_title(reqs_v1, "Reporting"))
+    rv = ReviewAgent(Run3(), store).review(by_title(reqs_v1, "Statement export"))
     off = [f for f in rv.findings if "lockout policy" in f.text]
     assert off and all(str(f.severity) == "minor" and "not about this story" in f.text for f in off)
 

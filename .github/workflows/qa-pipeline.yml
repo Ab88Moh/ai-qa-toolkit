@@ -7,7 +7,7 @@ on:
     paths: ["requirements/**", "samples/requirements_*.pdf"]
   workflow_dispatch:
     inputs:
-      file: { description: "Requirements file in the repo", default: "samples/requirements_v1.pdf" }
+      file: { description: "Requirements file in the repo", default: "samples/banking_requirements_v1.pdf" }
       model:
         description: "Ollama model (7b/8b: better answers, about 2x slower on GitHub's CPU)"
         type: choice
@@ -47,7 +47,7 @@ jobs:
       - name: Run the pipeline (exit 2 = Gate 1 failures, 3 = Gate 2 failures)
         id: run
         run: |
-          FILE="${{ inputs.file || 'samples/requirements_v1.pdf' }}"
+          FILE="${{ inputs.file || 'samples/banking_requirements_v1.pdf' }}"
           set +e; aiqa run "$FILE" --auto --max-stories "${{ inputs.max_stories || '0' }}" | tee run.txt
           echo "code=${PIPESTATUS[0]}" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v7

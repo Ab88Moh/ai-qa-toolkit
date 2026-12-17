@@ -46,7 +46,7 @@ class Checklist7B(MockLLM):
 
 
 def test_fine_items_are_dropped_and_findings_without_evidence_do_not_count(reqs_v1):
-    rv = ReviewAgent(Checklist7B()).review(by_title(reqs_v1, "Reporting"))
+    rv = ReviewAgent(Checklist7B()).review(by_title(reqs_v1, "Statement export"))
     texts = [f.text for f in rv.findings]
     assert not any(t in ("no contradiction", "single need") for t in texts)
     uncounted = [f for f in rv.findings if f.text.endswith("(no evidence: not counted in the score)")]

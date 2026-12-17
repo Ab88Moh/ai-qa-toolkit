@@ -175,7 +175,8 @@ def evaluate_cmd(
 
 @app.command("rag-eval")
 def rag_eval(
-    golden: Path = Path("tests/golden/rag_queries.yaml"), file: Path = Path("samples/requirements_v1.pdf")
+    golden: Path = Path("tests/golden/rag_queries.yaml"),
+    file: Path = Path("samples/banking_requirements_v1.pdf"),
 ) -> None:
     """Golden-set retrieval test: recall@5 and MRR. Fails (exit 1) below the thresholds in aiqa.yaml."""
     from .rag.evaluate import evaluate

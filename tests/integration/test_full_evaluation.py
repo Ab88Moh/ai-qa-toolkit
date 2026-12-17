@@ -123,7 +123,7 @@ def test_findings_that_repeat_the_checklist_are_dropped(reqs_v1):
                 }
             return out, a, b
 
-    rv = ReviewAgent(Echo()).review(by_title(reqs_v1, "Reporting"))
+    rv = ReviewAgent(Echo()).review(by_title(reqs_v1, "Statement export"))
     assert not any("every criterion has an observable" in f.text or "ONE need" in f.text for f in rv.findings)
 
 

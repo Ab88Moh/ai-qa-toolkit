@@ -12,4 +12,4 @@ import make_defect_list  # noqa: E402
 def test_planted_defect_list_matches_the_answer_keys():
     doc = (ROOT / "docs" / "PLANTED-DEFECTS.md").read_text(encoding="utf-8")
     assert doc == make_defect_list.render(), "run: python samples/make_defect_list.py"
-    assert "**21 in 32 stories**" in doc and "**18 in 25 stories**" in doc
+    assert "**21 in 32 stories**" in doc and "**17 in 24 stories**" in doc

@@ -89,7 +89,8 @@ def test_judge_caps_the_weak_cases_from_the_run(store, reqs_v1):
         "The system adheres to the password length and content requirements as per the acceptance criteria.",
     )
     j.judge(pw, [mixed, generic], {k: v for k, v in others.items() if k != pw.id})
-    assert mixed.judge_score <= 2 and any(lock.id in n for n in mixed.judge_notes)
+    business = by_title(reqs_v1, "Business customer login")  # the development sample has two lockout stories
+    assert mixed.judge_score <= 2 and any(lock.id in n or business.id in n for n in mixed.judge_notes)
     assert generic.judge_score <= 3 and any("generic expected result" in n for n in generic.judge_notes)
 
     vague = case(
@@ -129,13 +130,13 @@ def test_duplicates_across_rounds_are_removed_but_other_values_are_not(store, re
 
 
 def test_generic_titles_fall_back_to_the_section_heading():
-    reqs = read_pdf(SAMPLES / "requirements_v1.pdf", Lenient())
-    assert "Reporting" in [r.title for r in reqs]
+    reqs = read_pdf(SAMPLES / "banking_requirements_v1.pdf", Lenient())
+    assert "Statement export" in [r.title for r in reqs]
     assert not any("shall/must" in r.title for r in reqs)
 
 
 def test_not_ready_when_gate2_failed(ws):
-    s = ws.import_file(SAMPLES / "requirements_v1.pdf", max_stories=2)
+    s = ws.import_file(SAMPLES / "banking_requirements_v1.pdf", max_stories=2)
     ws.confirm(s)
     assert ws.run(s) == "conditions_review"
     D.conditions_done(s)
@@ -149,7 +150,7 @@ def test_not_ready_when_gate2_failed(ws):
 
 
 def test_ai_summary_with_invented_numbers_is_replaced(ws):
-    s = ws.import_file(SAMPLES / "requirements_v1.pdf", max_stories=2)
+    s = ws.import_file(SAMPLES / "banking_requirements_v1.pdf", max_stories=2)
     ws.confirm(s)
     assert ws.run(s) == "conditions_review"
     D.conditions_done(s)
@@ -183,7 +184,7 @@ def test_technique_reasons_are_not_repeated_after_retries(ws):
             return super()._call(task, system, user, payload, temperature)
 
     ws._llm = Strict()
-    s = ws.import_file(SAMPLES / "requirements_v1.pdf", max_stories=1)
+    s = ws.import_file(SAMPLES / "banking_requirements_v1.pdf", max_stories=1)
     ws.confirm(s)
     ws.run(s)
     D.conditions_done(s)

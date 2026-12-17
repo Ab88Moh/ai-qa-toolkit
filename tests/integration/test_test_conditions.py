@@ -15,7 +15,7 @@ from aiqa.schemas import TestCondition
 
 
 def to_conditions_review(ws, max_stories=None):
-    s = ws.import_file(SAMPLES / "requirements_v1.pdf", max_stories=max_stories)
+    s = ws.import_file(SAMPLES / "banking_requirements_v1.pdf", max_stories=max_stories)
     ws.confirm(s)
     point = ws.run(s)
     if point == "gate1_review":
@@ -27,7 +27,18 @@ def to_conditions_review(ws, max_stories=None):
 
 def test_every_criterion_and_rule_has_a_condition(store, reqs_v1):
     llm = MockLLM()
-    approved = [r for r in reqs_v1 if r.title != "Session timeout"]
+    approved = [
+        r
+        for r in reqs_v1
+        if r.title
+        in (
+            "Account lockout",
+            "Password rules",
+            "Überweisungslimit",
+            "Überweisungsstatus",
+            "Statement export",
+        )
+    ]
     conds = TestAnalysisAgent(llm, store, batch_size=4).analyse(approved)
     assert llm.usage.calls == 2  # 5 stories in batches of 4, no other LLM call in efficient mode
     assert [c.id for c in conds][:2] == ["TCO-001", "TCO-002"]
@@ -175,7 +186,7 @@ def test_report_not_ready_with_an_open_condition(ws):
 
 
 def test_later_approvals_continue_the_numbering(ws):
-    s = ws.import_file(SAMPLES / "requirements_v1.pdf")
+    s = ws.import_file(SAMPLES / "banking_requirements_v1.pdf")
     ws.confirm(s)
     assert ws.run(s) == "gate1_review"
     D.gate1_done(s)  # REQ-003 stays out

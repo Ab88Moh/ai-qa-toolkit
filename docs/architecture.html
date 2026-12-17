@@ -90,7 +90,7 @@ html{scroll-padding-top:24px}
 <body>
 
 <header class="band"><div class="wrap">
- <span class="tab">Architecture, v0.4 (as built: test case list, hold-out evaluation)</span>
+ <span class="tab">Architecture, v0.5 (banking: development and unseen sample)</span>
  <h1>AI QA Toolkit: seven agents where judgment is needed, plain code everywhere else</h1>
  <p class="dek">A requirements PDF (or an Excel sheet) goes in. <b>Plain code with an LLM helper</b> extracts the user stories into validated JSON, and a <b>RAG pipeline</b> indexes them, together with domain documents, past tests and defects, and tool documentation, in Qdrant. You can search all stories by keyword in the GUI, and a new PDF version triggers an <b>impact analysis</b> that re-runs only what changed. An <b>orchestrator agent</b> then hands each step to one of five specialist agents: review, rewrite, test design, quality judge and tool selection. At the end, <b>plain code</b> builds the test design completion report, and the LLM writes only its summary paragraph. <b>Gates 1 and 2 are fixed rules the agents cannot skip</b>, and a person makes the final decision at three points in the Streamlit GUI. No paid accounts are needed. You develop on your PC with a mock LLM; the real Ollama models and the tool benchmarks run on free GitHub Actions runners or in GitHub Codespaces. OpenAI and Claude stay optional and are switched on only if you add a key.</p>
  <nav class="scroll" aria-label="Sections"><a href="#agents">Agents</a><a href="#adapter">Input</a><a href="#checks">Code checks</a><a href="#rag">RAG</a><a href="#versions">New versions</a><a href="#evaluation">Evaluation</a><a href="#tools">Tool selection</a><a href="#report">Report</a><a href="#human">Human in the loop</a><a href="#gui">GUI</a><a href="#where">Where it runs</a><a href="#devops">DevOps</a><a href="#repo">Repository</a></nav>
@@ -142,7 +142,7 @@ html{scroll-padding-top:24px}
  <div class="cols">
   <div>
    <p class="dek">Reading the sheet, checking required fields, generating IDs and validating the schema are plain code (pandas, openpyxl, Pydantic). Known column names are matched with a synonym table. Only if a column is still unmatched, or one cell holds several acceptance criteria, does the adapter make one LLM call. You confirm its suggestion on the Upload page before the run starts, and each mapping is written into the JSON as a note.</p>
-   <h3>Template columns (a template.xlsx ships with the repo)</h3>
+   <h3>Columns of a backlog export (as in the Excel samples)</h3>
    <table class="stack">
     <thead><tr><th>Column</th><th>Required</th><th>Also recognised as</th></tr></thead>
     <tbody id="colRows"></tbody>
@@ -204,12 +204,12 @@ html{scroll-padding-top:24px}
 
 <section class="band" id="evaluation" style="padding-top:0"><div class="wrap">
  <h2>Evaluation against an answer key</h2>
- <p class="dek">Two samples with planted errors and answer keys: a <b>development sample</b> (online banking, 32 stories) used to develop and tune the toolkit, and an <b>unseen hold-out sample</b> (vehicle body functions, 25 stories, 18 defects, also "shall" requirements and technical units) used only to measure whether it generalises. Both also exist as Excel backlogs. The development sample (English and German, 7 pages) contains planted errors of every kind: 21 requirement defects, PDF pitfalls (table, page break, headers and footers, two stories in one section), hard boundaries (0.01 EUR, dates) and a version 2 with changed, editorial, deleted, split, moved and added stories. <code>banking_catalog.yaml</code> is the answer key, generated from the same script as the PDFs. <code>aiqa evaluate</code> and the <b>Evaluate</b> workflow compare a run with it and report every defect as found or missed, the defect detection percentage per layer, Gate 1 decisions, boundary coverage, the impact analysis, and the similarities needed to calibrate the duplicate search. In the full stage it separates the test cases the agents <b>generated</b> from those Gate 2 <b>kept</b>, counts negative cases and missing pre- or postconditions, lists the judge's reasons for the lowest scores, and diagnoses missing boundary values. A time budget, a design limit and an answer length limit keep a run within the 5-hour limit of the free runner; an error is reported together with the results so far.</p>
+ <p class="dek">Two samples with planted errors and answer keys: a <b>development sample</b> (online banking, 32 stories) used to develop and tune the toolkit, and an <b>unseen banking sample</b> (loans, overdraft, savings, securities, direct debits; 24 stories, 17 defects) that is never used for tuning and measures the toolkit on new banking documents. The toolkit is adapted to banking (knowledge base, prompt examples from topics in neither sample, vocabulary of the rule checks); another domain needs the same adaptation. Both also exist as Excel backlogs. The development sample (English and German, 7 pages) contains planted errors of every kind: 21 requirement defects, PDF pitfalls (table, page break, headers and footers, two stories in one section), hard boundaries (0.01 EUR, dates) and a version 2 with changed, editorial, deleted, split, moved and added stories. <code>banking_catalog.yaml</code> is the answer key, generated from the same script as the PDFs. <code>aiqa evaluate</code> and the <b>Evaluate</b> workflow compare a run with it and report every defect as found or missed, the defect detection percentage per layer, Gate 1 decisions, boundary coverage, the impact analysis, and the similarities needed to calibrate the duplicate search. In the full stage it separates the test cases the agents <b>generated</b> from those Gate 2 <b>kept</b>, counts negative cases and missing pre- or postconditions, lists the judge's reasons for the lowest scores, and diagnoses missing boundary values. A time budget, a design limit and an answer length limit keep a run within the 5-hour limit of the free runner; an error is reported together with the results so far.</p>
  <table class="stack">
-  <thead><tr><th>Measure</th><th class="num">Development sample, qwen2.5:3b (first → best run)</th><th class="num">qwen2.5:7b</th><th class="num">Hold-out sample, qwen2.5:3b</th></tr></thead>
+  <thead><tr><th>Measure</th><th class="num">Development sample, qwen2.5:3b (first → best run)</th><th class="num">qwen2.5:7b</th><th class="num">Unseen banking sample</th></tr></thead>
   <tbody id="evalRows"></tbody>
  </table>
- <p class="note">Each development run led to code checks described above; the hold-out sample is never used for tuning, so its lower numbers show how far the checks generalise. Full list of planted defects: docs/PLANTED-DEFECTS.md.</p>
+ <p class="note">Each development run led to code checks described above; the unseen banking sample is never used for tuning and is measured next. Full list of planted defects: docs/PLANTED-DEFECTS.md.</p>
 </div></section>
 
 <section class="band" id="tools" style="padding-top:0"><div class="wrap">
@@ -273,7 +273,7 @@ html{scroll-padding-top:24px}
 │   ├── requirements_v1.pdf, _v2.pdf          # 6 stories: quick demo
 │   ├── banking_requirements_v1.pdf, _v2.pdf  # 32 stories with planted errors
 │   ├── banking_catalog.yaml                  # answer key (generated)
-│   └── make_samples.py, make_banking_samples.py, template.xlsx
+│   └── make_banking_samples.py, make_banking_unseen_samples.py, make_excel_samples.py
 ├── knowledge/samples/ (committed)   knowledge/private/ (git-ignored)
 ├── src/aiqa/
 │   ├── adapters/      pdf.py (verbatim criteria, version reuse), excel.py
@@ -426,16 +426,16 @@ fill('verRows',[
  R.innerHTML=g;
 }
 fill('evalRows',[
- ['Stories extracted','32/32 → 32/32','32/32','25/25'],
- ['Criteria copied correctly','25/32 → 32/32','32/32','25/25'],
- ['Defect detection percentage','60 % → 90.5 %','95.2 % (2 runs)','50 – 61 % (4 runs)'],
- ['Defects only a real model can find','2/6 → 3/5','4/5','1–2/5'],
- ['Duplicates (RAG)','0/2 → 2/2','2/2','1/2'],
- ['Gate 1 decisions as expected','23/24 → 24/24','22–23/24','12–13/18'],
- ['Impact analysis version 2','17/32 → 32/32','–','24/25'],
- ['Boundary values generated (first 10 stories)','10/15 → 15/15','–','4/6'],
- ['Negative cases / cases without pre- or postcondition','–','–','22 of 53 / 1 of 53'],
- ['Gate 2 passed (first 10 stories, no retries)','2/10 → 1–4/10','–','3/10']]);
+ ['Stories extracted','32/32 → 32/32','32/32','–'],
+ ['Criteria copied correctly','25/32 → 32/32','32/32','–'],
+ ['Defect detection percentage','60 % → 90.5 %','95.2 % (2 runs)','–'],
+ ['Defects only a real model can find','2/6 → 3/5','4/5','–'],
+ ['Duplicates (RAG)','0/2 → 2/2','2/2','–'],
+ ['Gate 1 decisions as expected','23/24 → 24/24','22–23/24','–'],
+ ['Impact analysis version 2','17/32 → 32/32','–','–'],
+ ['Boundary values generated (first 10 stories)','10/15 → 15/15','–','–'],
+ ['Negative cases / cases without pre- or postcondition','–','–','–'],
+ ['Gate 2 passed (first 10 stories, no retries)','2/10 → 1–4/10','–','–']]);
 fill('checkRows',[
  ['PDF import','Criteria copied word for word from the bullet points; tables read once in place; headers, footers and unreadable bullet glyphs removed; ID kept from the heading','The model cannot merge, split or translate criteria'],
  ['PDF import','A role or benefit is kept only if the section has an "As a …" / "so that …" clause; a single story the model split is kept as one','No invented parts; splitting stays the author\'s decision'],

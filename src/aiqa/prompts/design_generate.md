@@ -13,9 +13,9 @@ Return JSON: {"cases": [{"technique": str, "title": str, "objective": str, "test
 Every case is a complete ISTQB test case:
 - objective: one sentence, what the case checks and why.
 - test_type: "negative" for invalid input, a violated rule or limit, or an invalid transition; else "positive".
-- preconditions: the state before the test (e.g. "Customer is registered and logged out", "Account is active").
+- preconditions: the state before the test (e.g. "Customer is logged in and has no safe deposit box", "Box booking is in status reserved").
 - steps: the actions, each with its expected outcome; expected_result: the overall expected result.
-- postconditions: the state after the test (e.g. "Account remains locked for 15 minutes", "Counter is 0").
+- postconditions: the state after the test (e.g. "No booking is stored", "Box booking is in status cancelled").
 Write positive AND negative cases: equivalence partitioning needs the invalid partitions too, a decision table the
 rules that lead to a rejection, state transition at least one invalid transition. If "only" asks for a negative
 case, write one negative case per item.

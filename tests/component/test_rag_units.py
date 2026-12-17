@@ -26,8 +26,9 @@ def test_chunk_document_sections_and_overlap():
 
 
 def test_chunk_requirement_metadata(reqs_v1):
-    c = chunk_requirement(reqs_v1[3])
-    assert c.meta["lang"] == "de" and c.meta["story_id"] == reqs_v1[3].id and c.id.endswith(":v1")
+    de = next(r for r in reqs_v1 if r.title == "Überweisungslimit")
+    c = chunk_requirement(de)
+    assert c.meta["lang"] == "de" and c.meta["story_id"] == de.id and c.id.endswith(":v1")
     assert "Als Kunde möchte ich" in c.text
 
 

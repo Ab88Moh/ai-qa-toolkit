@@ -2,6 +2,9 @@
 
 **Review requirements, then design tests: ISTQB Foundation Level techniques, run by AI agents, inside a DevOps pipeline.**
 
+**Domain: online banking.** The toolkit is adapted to and evaluated on banking requirements; for another domain it
+needs a domain adaptation first ([Domain](#domain-online-banking-and-other-domains)).
+
 A requirements PDF (free text, English and/or German) or an Excel sheet goes in. The toolkit:
 
 1. **extracts** the user stories, with page references, for you to confirm,
@@ -25,6 +28,32 @@ Everything runs without paid accounts: a rule-based **mock LLM** on a small lapt
 ![Gate 1 review](docs/img/gate1.png)
 
 ---
+
+## Domain: online banking and other domains
+
+The toolkit is **adapted to online banking** and measured there:
+
+* the **knowledge base** holds banking domain documents (security policy, payment policy, glossary), past banking
+  tests and defects;
+* the **prompts** use banking examples (loans, overdraft interest, exchange rates). On purpose these examples are
+  **not** taken from the evaluation sample, so the model is not shown the planted defects it is measured on;
+* the **rule checks** know the vocabulary of banking requirements: vague words in English and German, amounts and
+  currencies, durations, ID formats such as `US-130`;
+* the **evaluation samples** are banking specifications with answer keys: a development sample (32 stories, 21
+  planted defects) and an unseen sample (24 stories, 17 planted defects), each as PDF and as Excel.
+
+**Using it for another domain needs a domain adaptation**, in the same four places:
+
+| What to adapt | Where |
+|---|---|
+| Domain documents, past tests and defects of that domain | `knowledge/` (own documents in `knowledge/private/`) |
+| Examples in the prompts | `src/aiqa/prompts/*.md` |
+| Vocabulary of the rule checks: vague words, units, ID formats | `src/aiqa/checks.py`, `src/aiqa/adapters/pdf.py` |
+| An evaluation sample with an answer key, to measure the result | like `samples/make_banking_samples.py` |
+
+**Why it matters:** a trial on vehicle requirements without adaptation (a sample used during development and
+since removed) reached 50–61 % defect detection instead of 76–100 % on banking, with 3B and 7B models alike; the gaps
+were technical units, other vague words, other ID and boundary formats, which is exactly what an adaptation covers.
 
 ## What's new
 
@@ -57,8 +86,10 @@ covered by regression tests.
   the story for a person. Neither stops a run any more.
 
 **Measuring the toolkit honestly**
-* A **second, unseen sample** (vehicle body functions, 25 stories) measures generalisation; it is never used for
-  tuning ([hold-out sample](#hold-out-sample-does-it-work-on-documents-it-has-never-seen)).
+* **Domain scope made explicit:** the toolkit is adapted to online banking; the prompts use banking examples that
+  are not taken from the evaluation sample; other domains need a [domain adaptation](#domain-online-banking-and-other-domains).
+* A **second, unseen banking sample** (24 stories on loans, overdraft, savings, securities and direct debits)
+  measures the toolkit on banking documents it was never tuned on ([unseen sample](#unseen-banking-sample)).
 * All samples also exist as **Excel backlogs**; the **planted defects** are listed in
   [`docs/PLANTED-DEFECTS.md`](docs/PLANTED-DEFECTS.md).
 * The evaluation separates what the agents **generated** from what Gate 2 **kept**, shows the judge's reasons for
@@ -86,13 +117,13 @@ On macOS/Linux, activate with `source .venv/bin/activate`.
 ### Try the demo flow in the GUI
 
 1. **Knowledge base** → *Re-index changed files*.
-2. **Upload** → `samples/requirements_v1.pdf` → *Extract stories* → check them → *Confirm stories and start*.
-3. **Gate 1 review** → the story *Session timeout* fails (vague words). Edit its criteria, e.g.
+2. **Upload** → `samples/banking_requirements_v1.pdf` → *Extract stories* → check them → *Confirm stories and start*.
+3. **Gate 1 review** → stories with planted defects fail, e.g. *Session timeout* (vague words). Edit its criteria, e.g.
    `Given a customer is inactive, when 10 minutes have passed, then the session ends`, then *Save my edit* and *Finish Gate 1*.
 4. **Test conditions** → one condition per acceptance criterion and business rule, high priority where past defects exist (e.g. *Account lockout*, DEF-17). Edit a title, merge two, or remove one with a reason → *Approve conditions and design tests*.
 5. **Gate 2 review** → test cases grouped by condition; keep, edit or reject → *Apply decisions and finish Gate 2*.
 6. **Sign off** → story → condition → case traceability; download the report and test cases → *Approve*.
-7. **Upload** `samples/requirements_v2.pdf` with *Import as new version* → **Change report**: 1 changed, 1 editorial, 1 deleted, 1 added story; the old tests and conditions of the changed story are *suspect*, those of the deleted one *obsolete*.
+7. **Upload** `samples/banking_requirements_v2.pdf` with *Import as new version* → **Change report**: 4 changed, 2 editorial, 3 deleted, 4 added stories; the old tests and conditions of changed stories are *suspect*, those of deleted ones *obsolete*.
 8. **Search** → try `Tageslimit`, `password length`, or (with the real embedding model) the cross-language query `Kontosperre`.
 
 ### Command line
@@ -234,12 +265,12 @@ generated by `samples/make_banking_samples.py`, so they never disagree.
 | Test design | decimal (0.01 EUR), date (1–365 days) and exclusive ("more than 50") boundaries, 3-condition decision table, state machines |
 | Version 2 | changed numbers, wording only, fixed defect, deleted, split, moved to another chapter, added |
 
-**Planted requirement defects** in both samples (the full list per story, generated from the answer keys:
+**Planted requirement defects** in both banking samples (the full list per story, generated from the answer keys:
 [`docs/PLANTED-DEFECTS.md`](docs/PLANTED-DEFECTS.md)):
 
-| Defect type | Expected to be found by | Banking (development) | Body (hold-out) |
+| Defect type | Expected to be found by | Development sample | Unseen sample |
 |---|---|---|---|
-| Vague words, English / German | code rule | 3 / 1 | 2 / 1 |
+| Vague words, English / German | code rule | 3 / 1 | 1 / 1 |
 | No acceptance criteria | code rule | 1 | 1 |
 | Placeholder (TBD) | code rule | 1 | 1 |
 | Contradiction with a domain document | code rule | 2 | 2 |
@@ -248,14 +279,14 @@ generated by `samples/make_banking_samples.py`, so they never disagree.
 | Missing role / missing benefit | code rule | 3 / 1 | 1 / 1 |
 | Compound story, missing unit, internal contradiction, implementation detail, untestable | language model | 1 each | 1 each |
 | Duplicate story (also English vs German) | search across stories (RAG) | 2 | 2 |
-| **Total** | | **21 in 32 stories** | **18 in 25 stories** |
+| **Total** | | **21 in 32 stories** | **17 in 24 stories** |
 
-* **Mixed languages are intended.** Both samples mix English and German stories (banking 7 of 32 in German, body 5
-  of 25), as many specifications in German-speaking companies do. This tests extraction, German vague words and
+* **Mixed languages are intended.** Both samples mix English and German stories (development 7 of 32 in German,
+  unseen 7 of 24), as many specifications in German-speaking companies do. This tests extraction, German vague words and
   duplicates across languages. Mixing languages *inside one story* is a planted defect.
 * **Not every entry was planted on purpose:** the conflict in banking S14 (0,01 EUR vs 1 EUR in the payment policy)
   was found by the first real-model evaluation and then added to the answer key.
-* **"Unseen" means "not used for tuning", not "secret":** the hold-out answer key is public like everything else.
+* **"Unseen" means "not used for tuning", not "secret":** its answer key is public like everything else.
 
 ```text
 aiqa evaluate                                   review stage with the configured model
@@ -342,56 +373,30 @@ must quote the story, be about its topic and state a conflict (not an absence); 
 check. The model's split of a single story is undone (splitting is the author's decision), and a change of numbers
 or a filled placeholder (TBD → 30 days) is "changed" by code.
 
-### Hold-out sample: does it work on documents it has never seen?
+### Unseen banking sample
 
-The banking sample is used to develop the toolkit: every code check added after an evaluation was tested on it.
-A second sample therefore only **measures** and is never used for tuning: `samples/body_requirements_v1.pdf` and
-`_v2.pdf` (vehicle body functions of a fictional body control module, 25 stories, 18 planted defects, answer key
-`samples/body_catalog.yaml`, generator `samples/make_body_samples.py`). It differs on purpose: another domain,
-technical units (V, N, ms, km/h), requirement IDs, "shall" system requirements next to user stories, English and
-German. Its answer key says what a careful reviewer should find; it was written without checking what the current
-code checks find. Choose it with **Actions → Evaluate → sample: body**.
+The development sample is used to develop the toolkit: every code check added after an evaluation was tested on it,
+so its scores are likely better than on new documents. A second banking sample therefore only **measures** and is
+never used for tuning: `samples/banking_unseen_requirements_v1.pdf` and `.xlsx` (24 stories on loans, the overdraft
+facility, savings plans, fixed-term deposits, securities, direct debits and service functions; 17 planted defects of
+the same kinds; answer key `samples/banking_unseen_catalog.yaml`, generator `samples/make_banking_unseen_samples.py`).
+Its domain document is the fictional product policy in `knowledge/samples/domain/product_policy.md`. Its answer key
+says what a careful reviewer should find; it was written without checking what the current code checks find. It has
+no version 2. Choose it with **Actions → Evaluate → sample: banking_unseen**.
 
-**Status: unseen.** No code check, prompt or threshold has been changed because of a result on this sample.
-Gaps it showed stay open on purpose until they are found and fixed on a development sample; otherwise this sample
-would stop measuring generalisation.
-
-Review stage (four runs with qwen2.5:3b on the hold-out sample; the development sample for comparison):
-
-| Measure | banking (development), qwen2.5:3b | **body (hold-out), qwen2.5:3b, 4 runs** | body, mock only |
-|---|---|---|---|
-| stories extracted | 32/32 | **25/25** in every run | 18/25 ("shall" requirements, "möchte ich, dass …" and a story without "As a" are missed by the mock) |
-| defect detection | 76–95 % | **50 – 61 %** (rules 7–9/11, model 1–2/5, RAG 1/2) | 38.9 % |
-| Gate 1 as expected | 22–24/24 | **12 – 13/18** | 10/14 |
-| impact analysis v2 | 32/32 | **24/25** | 18/18 |
-| IDs from the heading kept | yes (US-130) | **no** (BCM-WIN-07) | yes |
-
-Test design, first 10 approved stories, no retries (qwen2.5:3b):
-
-| Measure | banking (development) | **body (hold-out)** |
-|---|---|---|
-| cases generated, judge average | 35–55, 3.06–3.51 | **53, 3.45** |
-| negative cases / conditions with a negative case | – | **22 of 53 / 13 of 16** |
-| cases without precondition or postcondition | – | **1 of 53** |
-| boundary values generated | 15/15 (after the boundary check) | **4/6** |
-| Gate 2 passed | 1–4/10 | **3/10** |
-
-Gaps the hold-out showed (recorded, not fixed): the number conflict rule misses limits in N and km/h; vague words
-such as "smoothly" are not in the word list; a German story with one English criterion is not reported; a story
-whose section shares a "so that" with another story hides its missing benefit; the model rates most findings
-*minor*, so stories that should fail Gate 1 pass; "200" → "200 mm" is called editorial; IDs like BCM-WIN-07 are
-not taken from the heading. In test design: the "belongs to another story" check fires falsely (18 times) where
-several stories share their vocabulary (window, door, lock); the boundary check reads "unter 9 V" with a step of 1
-(the key expects 8.9) and does not read "within 100 ms" or "ab … 9 V" as limits; and the call limit of 6 per story
-once blocked a request for a negative case. **So the toolkit generalises clearly less than the banking numbers
-suggest, for the review more than for test design.**
+**The prompt examples come from neither sample.** An earlier version of the review prompt contained the planted
+defects of the development sample as examples (e.g. "exactly 4 digits" vs "6 digits accepted", the PIN change story),
+which showed the model what to look for: 7B found 4–5 of the 5 model-layer defects there, but 0 of 5 in a sample from
+another domain. The prompts now use banking topics that appear in neither sample (safe deposit boxes, student
+accounts, travel insurance), and a test checks this. Development-sample numbers measured before this change may be
+somewhat optimistic.
 
 ### Excel versions of the samples
 
 `samples/make_excel_samples.py` writes the same samples as a backlog export (one row per story; role, goal and
-benefit in separate columns; IDs stable from version 1 to 2): `requirements_v1/_v2.xlsx` (6 stories),
-`banking_requirements_v1/_v2.xlsx` (answer key `banking_catalog.yaml`) and `body_requirements_v1/_v2.xlsx` (hold-out,
-answer key `body_catalog.yaml`). Choose them with **Actions → Evaluate → format: xlsx**, or in the GUI. PDF pitfalls
+benefit in separate columns; IDs stable from version 1 to 2): `banking_requirements_v1/_v2.xlsx` (development sample,
+answer key `banking_catalog.yaml`) and `banking_unseen_requirements_v1.xlsx` (unseen sample, answer key
+`banking_unseen_catalog.yaml`). Choose them with **Actions → Evaluate → format: xlsx**, or in the GUI. PDF pitfalls
 (tables, page breaks, headers) do not exist in Excel; an Excel-specific one does: the adapter splits criteria at
 ";", so a criterion containing ";" (banking S14 in version 2) becomes two.
 
@@ -468,13 +473,13 @@ Codespaces: `.devcontainer/` gives Python 3.12, Docker and the full stack (`dock
   10× faster. On the free runner the Evaluate workflow therefore designs only the first N stories and has a time
   budget; this limits how much is measured, not the quality of the results.
 * The toolkit **designs** tests; it does not execute them. The report says "ready for test execution", not "ready for release".
-* The **RAG retrieval test** (`aiqa rag-eval`, golden queries in `tests/golden/rag_queries.yaml`) still uses the
-  small sample (6 stories), so recall@5 is easy to reach; MRR is the more telling number. The 32-story sample is
-  used by `aiqa evaluate` (defects, Gate 1, duplicates, impact), not by the retrieval test.
-* The **extended sample is both the measuring stick and the source of the fixes**: the code checks added after each
-  evaluation were tested on it, so its scores are likely better than on unseen documents. Each fix is a general
-  rule, not a rule for one story. The unseen hold-out sample measures this independently and shows clearly lower
-  numbers (see [hold-out sample](#hold-out-sample-does-it-work-on-documents-it-has-never-seen)).
+* The **RAG retrieval test** (`aiqa rag-eval`, golden queries in `tests/golden/rag_queries.yaml`) runs on the
+  32-story development sample, including similar stories (two lockout stories, two payee stories), so recall@5 and
+  MRR are meaningful.
+* The **development sample is both a measuring stick and the source of the fixes**: the code checks added after each
+  evaluation were tested on it, so its scores are likely better than on new documents. Each fix is a general rule,
+  not a rule for one story; the [unseen banking sample](#unseen-banking-sample) measures this independently.
+* The toolkit is **adapted to banking**; another domain needs a [domain adaptation](#domain-online-banking-and-other-domains).
 * CI/CD and UI-automation benchmark candidates are defined but experimental.
 * The **number conflict rule** reports one known false alarm in the sample: a postal code with 5 digits vs. the
   6-digit one-time code (both mention a "code"). It is labelled "possible conflict, please check".
@@ -495,7 +500,7 @@ src/aiqa/
   gates.py  decisions.py  state.py  workspace.py  cli.py
 gui/app.py      Streamlit GUI
 knowledge/      samples/ (committed), private/ (ignored)
-samples/        requirements_v1.pdf, requirements_v2.pdf, Excel template, make_samples.py
+samples/        banking development sample (PDF, Excel, v1 and v2) and unseen banking sample (PDF, Excel), answer keys, generators
 tests/          component, integration, system, acceptance, golden/
 ```
 

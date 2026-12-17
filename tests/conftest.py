@@ -45,7 +45,7 @@ def store(settings) -> KnowledgeStore:
 
 @pytest.fixture(scope="session")
 def reqs_v1():
-    return read_pdf(SAMPLES / "requirements_v1.pdf", MockLLM())
+    return read_pdf(SAMPLES / "banking_requirements_v1.pdf", MockLLM())
 
 
 @pytest.fixture

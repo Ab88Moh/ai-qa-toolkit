@@ -54,7 +54,7 @@ def test_demo_mode_banner_samples_and_isolation(demo):
     assert any("Demo mode" in w.value for w in demo.warning)
     assert "rule-based mock" in demo.sidebar.caption[0].value
     demo.selectbox(key="sample_choice").set_value(
-        "Extended sample with planted errors, version 1 (32 stories)"
+        "Banking development sample, version 1 (32 stories, English and German)"
     ).run()
     demo.button(key="load_sample").click().run()
     assert not demo.exception
@@ -80,7 +80,7 @@ def test_conditions_page_approves_and_starts_design(app):
     cfg.qdrant.path = ":memory:"  # the app holds the local Qdrant folder
     w = Workspace(cfg)
     w.ingest()
-    s = w.import_file(Path(APP).parents[1] / "samples" / "requirements_v1.pdf")
+    s = w.import_file(Path(APP).parents[1] / "samples" / "banking_requirements_v1.pdf")
     w.confirm(s)
     w.run(s)
     D.gate1_done(s)

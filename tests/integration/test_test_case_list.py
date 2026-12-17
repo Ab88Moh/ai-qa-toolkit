@@ -97,7 +97,7 @@ def test_row_has_the_agreed_columns_and_status():
 
 
 def test_tc_status_can_be_set_at_gate2_and_is_validated(ws):
-    s = ws.import_file(SAMPLES / "requirements_v1.pdf", max_stories=1)
+    s = ws.import_file(SAMPLES / "banking_requirements_v1.pdf", max_stories=1)
     ws.confirm(s)
     ws.run(s)
     D.conditions_done(s)
@@ -113,7 +113,7 @@ def test_tc_status_can_be_set_at_gate2_and_is_validated(ws):
 
 
 def test_excel_export_has_the_test_case_list(ws):
-    s = ws.import_file(SAMPLES / "requirements_v1.pdf", max_stories=2)
+    s = ws.import_file(SAMPLES / "banking_requirements_v1.pdf", max_stories=2)
     ws.confirm(s)
     ws.run(s)
     D.conditions_done(s)

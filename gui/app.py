@@ -34,16 +34,12 @@ DEMO = os.environ.get("AIQA_DEMO", "").strip().lower() in ("1", "true", "yes")
 REPO_URL = os.environ.get("AIQA_REPO_URL", "").strip()
 DEMO_MAX_MB, DEMO_MAX_STORIES = 10, 40
 SAMPLES = {
-    "Small sample, version 1 (6 stories, English and German)": "requirements_v1.pdf",
-    "Small sample, version 2 (changed: try 'Import as new version')": "requirements_v2.pdf",
-    "Extended sample with planted errors, version 1 (32 stories)": "banking_requirements_v1.pdf",
-    "Extended sample, version 2 (for the impact analysis)": "banking_requirements_v2.pdf",
-    "Hold-out sample: vehicle body functions, version 1 (25 stories)": "body_requirements_v1.pdf",
-    "Hold-out sample: vehicle body functions, version 2": "body_requirements_v2.pdf",
-    "Extended sample as Excel, version 1 (32 stories)": "banking_requirements_v1.xlsx",
-    "Extended sample as Excel, version 2": "banking_requirements_v2.xlsx",
-    "Hold-out sample as Excel, version 1 (25 stories)": "body_requirements_v1.xlsx",
-    "Excel backlog (2 stories)": "stories.xlsx",
+    "Banking development sample, version 1 (32 stories, English and German)": "banking_requirements_v1.pdf",
+    "Banking development sample, version 2 (for 'Import as new version')": "banking_requirements_v2.pdf",
+    "Banking development sample as Excel, version 1": "banking_requirements_v1.xlsx",
+    "Banking development sample as Excel, version 2": "banking_requirements_v2.xlsx",
+    "Banking unseen sample (24 stories)": "banking_unseen_requirements_v1.pdf",
+    "Banking unseen sample as Excel": "banking_unseen_requirements_v1.xlsx",
 }
 
 st.set_page_config(page_title="AI QA Toolkit" + (" · Demo" if DEMO else ""), layout="wide")
@@ -122,12 +118,12 @@ with st.sidebar:
     if DEMO:
         with st.expander("Demo guide (2 minutes)", expanded=True):
             st.markdown(
-                "1. **Upload**: choose *Extended sample … version 1* → *Load sample* → *Confirm stories and start*\n"
+                "1. **Upload**: choose *Banking development sample, version 1* → *Load sample* → *Confirm stories and start*\n"
                 "2. **Gate 1 review**: stories with planted defects failed; edit one, override one with a reason\n"
                 "3. **Test conditions**: what to test, per story; edit, merge or remove → *Approve and design*\n"
                 "4. **Gate 2 review**: test cases grouped by condition; keep or reject → *Apply decisions*\n"
                 "5. **Sign off**: metrics, story → condition → case traceability, download `report.html`\n"
-                "6. **Upload** *version 2* with *Import as new version* → **Change report**\n"
+                "6. **Upload** *Banking development sample, version 2* with *Import as new version* → **Change report**\n"
                 "7. **Search**: try `Tageslimit` or `password length`"
             )
             if REPO_URL:

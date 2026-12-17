@@ -58,7 +58,7 @@ def test_design_respects_generation_limit(llm, reqs_v1):
 
 
 def test_judge_scores_and_flags_duplicates(llm, store, reqs_v1):
-    r = by_title(reqs_v1, "Reporting")
+    r = by_title(reqs_v1, "Statement export")
     cases, _ = TestDesignAgent(llm, store).design(r)
     cases.append(cases[0].model_copy(update={"id": "TC-DUP"}))
     out = JudgeAgent(llm, store).judge(r, cases)
