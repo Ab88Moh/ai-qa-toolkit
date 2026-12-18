@@ -78,8 +78,8 @@ covered by regression tests.
   criteria can still be tested. Found by the first run on the unseen sample, where all 6 wrong Gate 1 decisions
   were "should fail, passes".
 * **Excel import fixed**: a missing role no longer makes a story incomplete (a critical finding that fails Gate 1),
-  the same as in the PDF import, and a semicolon inside a criterion no longer splits it into two
-  ([details](#excel-versions-of-the-samples)).
+  the same as in the PDF import, and a semicolon inside a criterion no longer splits it into two. With the fix, Gate 1
+  on the Excel files matches the PDF runs (22/23 and 14/17, [details](#excel-versions-of-the-samples)).
 * **Number conflict rule fixed**: a conflict is reported only if *none* of the retrieved passages of the same
   document states the story's number. Before, each passage was checked on its own, so a loan term of 12 months
   "conflicted" with the 3–60 months of fixed-term deposits although the loan section states 12 months. Found on the
@@ -442,7 +442,7 @@ show the run-to-run variation of the model.
 
 | Measure | development: run 1 → run 3 | unseen: run 1 → run 3 |
 |---|---|---|
-| defect detection percentage | 95.2% → 90.5% (range 90.5–95.2%) | **64.7% → 70.6%** (range 64.7–70.6%) |
+| defect detection percentage | 95.2% → 90.5% (range 90.5–95.2%; with the Excel runs 81.0–95.2%) | **64.7% → 70.6%** (range 64.7–70.6%, also with the Excel runs) |
 | rules layer (code checks) | 14/14 in every run | 9/10 in every run |
 | model layer (qwen2.5:7b) | 4/5 → 3/5 | **1/5 → 2/5** |
 | RAG layer (duplicates) | 2/2 in every run | 1/2 in every run |
@@ -459,7 +459,7 @@ show the run-to-run variation of the model.
 
 What this shows:
 * The **code rules generalise** (9 of 10 on new stories, in every run). The **model layer does not**: 3–4/5 on the
-  sample the toolkit was developed with, 1–2/5 on new stories. With a 7B model the model findings are the weak part; a larger model or a
+  sample the toolkit was developed with (1–2/5 in the Excel runs), 1–2/5 on new stories. With a 7B model the model findings are the weak part; a larger model or a
   GPU-backed API is the next step to measure.
 * **Gate 1 was too lenient**: all 6 wrong decisions on the unseen sample were stories with a known defect that passed
   with 70–100 points (U02 and U15 policy conflicts, U05/U06 vague words, U07 contradiction, U13 untestable). Fixed
@@ -491,16 +491,23 @@ answer key `banking_catalog.yaml`) and `banking_unseen_requirements_v1.xlsx` (un
 * a semicolon split one criterion into two (S14: "mindestens 0,01 EUR betragen; Beträge mit mehr als 2
   Nachkommastellen …"). A semicolon now separates criteria only in a one-line cell ("A; B; C").
 
-| Measure | development, xlsx | unseen, xlsx |
+| Measure | development xlsx: run 1 → run 2 (fixed import) | unseen xlsx: run 1 → run 2 (fixed import) |
 |---|---|---|
-| stories extracted | 32/32 (S14: 4 criteria instead of 3) | 24/24 |
-| defect detection percentage | 85.7% (rules 14/14, model 2/5, duplicates 2/2) | 64.7% (rules 9/10, model 1/5, duplicates 1/2) |
-| Gate 1 as expected | 21/23 (S26, S27 failed through the role bug) | 13/17 (U21 failed through the role bug; U13 failed only through it) |
+| stories extracted | 32/32 (S14: 4 criteria instead of 3) → **32/32, criteria correct** | 24/24 → 24/24 |
+| defect detection percentage | 85.7% → 81.0% (rules 14/14, model 2/5 → 1/5, duplicates 2/2) | 64.7% → 64.7% (rules 9/10, model 1/5, duplicates 1/2) |
+| Gate 1 as expected | 21/23 (S26, S27 failed through the role bug) → **22/23** | 13/17 (U21 failed through the role bug) → **14/17** |
 | impact analysis v2 | 32/32, 3 added (expected 3) | – |
 
-Defect detection is in the range of the PDF runs (the model layer varies by about one finding per run). The Gate 1
-numbers are not comparable with the PDF runs until the Excel runs are repeated with the fixed import; a test now
-checks that the Excel import gives the same criteria count and the same complete/incomplete status as the answer key.
+With the fixed import, Gate 1 matches the PDF runs: on the development sample only S28 is wrong in both formats; on
+the unseen sample U07, U15 and U13 remain (U06 failed correctly this time because the model rated its vague words
+higher, which is run-to-run variation). The rules layer and the duplicates gave the same result in every run and in
+both formats. A test now checks that the Excel import gives the same criteria count and the same complete/incomplete
+status as the answer key.
+
+**Observation, not yet explained:** on the development sample the model layer found 1–2 of 5 defects in both Excel
+runs and 3–4 of 5 in the three PDF runs; S23 (PIN change contradiction) was missed for the first time. The review
+sees the same story fields in both formats, so this is probably model variation, but two low runs in a row should be
+checked with more runs.
 
 ## Tool benchmarks
 
@@ -563,8 +570,8 @@ Codespaces: `.devcontainer/` gives Python 3.12, Docker and the full stack (`dock
 
 * The **mock LLM** uses simple rules. It makes the pipeline, GUI and tests work offline, but its review and test design are far weaker than a real model's. Use Ollama (7B+) for real work.
 * Small local models (1.5B–3B) often return weaker JSON and German; expect retries and more edits at the gates.
-  qwen2.5:7b reached 90–95 % defect detection (model layer 3–4/5) on the development sample but only 65–71 %
-  (model layer 1–2/5) on the [unseen sample](#unseen-banking-sample); the model findings are the part that does not
+  qwen2.5:7b reached 81–95 % defect detection (model layer 1–4/5, five runs, PDF and Excel) on the development
+  sample but only 65–71 % (model layer 1–2/5, five runs) on the [unseen sample](#unseen-banking-sample); the model findings are the part that does not
   generalise yet. On the CPU runner a
   single test design call can take more than 5 minutes, so the Evaluate workflow allows 15 minutes per call for
   7B/8B models (`AIQA_LLM_TIMEOUT`).
@@ -592,8 +599,8 @@ Codespaces: `.devcontainer/` gives Python 3.12, Docker and the full stack (`dock
 ## Lessons learned and future work
 
 **Lessons learned**
-* **Measure on documents the toolkit was not developed with.** The development sample reached 90–95 % defect
-  detection with 7B, the unseen sample 65–71 %. Without the unseen sample the toolkit would look far better than it is.
+* **Measure on documents the toolkit was not developed with.** The development sample reached 81–95 % defect
+  detection with 7B, the unseen sample 65–71 % (five runs each, PDF and Excel). Without the unseen sample the toolkit would look far better than it is.
 * **Prompt examples can leak the answer key.** Examples taken from the planted defects showed the model what to look
   for; prompt examples now come from topics in neither sample, and a test checks this.
 * **Code rules generalise, the model findings less so** (rules 9/10, model 1–2/5 on unseen stories). The hybrid design
@@ -611,6 +618,11 @@ Codespaces: `.devcontainer/` gives Python 3.12, Docker and the full stack (`dock
   analysis.
 * **A larger model or a GPU-backed API** to measure whether the model layer improves on the unseen sample (1–2/5 with
   qwen2.5:7b).
+* **Measure the model's major findings on clean stories before letting them block Gate 1.** U13 (unseen) and S28
+  (development) passed Gate 1 although, in one run each, the model reported a major "not measurable" finding that
+  quotes an acceptance criterion; U13 passed with exactly 70 points. Letting such findings block would stop these
+  stories, but every major finding the model reports on a clean story would then block wrongly, so the false-alarm
+  rate must be measured first.
 * **Measure the rewrite proposals**: Evaluate measures the review and Gate 1, not the quality of the proposed
   Given/When/Then criteria.
 * **The recorded gaps of the unseen sample** ("weeks" as a unit, two German vague words, the U20 duplicate), to be

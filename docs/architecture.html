@@ -141,7 +141,7 @@ html{scroll-padding-top:24px}
  <h3>Excel adapter (kept as a second input)</h3>
  <div class="cols">
   <div>
-   <p class="dek">Reading the sheet, checking required fields, generating IDs and validating the schema are plain code (pandas, openpyxl, Pydantic). Known column names are matched with a synonym table. Only if a column is still unmatched, or one cell holds several acceptance criteria, does the adapter make one LLM call. You confirm its suggestion on the Upload page before the run starts, and each mapping is written into the JSON as a note. Required fields are the same as in the PDF import (goal and acceptance criteria): a missing role or benefit is a review finding, not an incomplete story. Criteria are split per line or bullet; a semicolon separates criteria only in a one-line cell. Both rules were fixed after the first Excel evaluation runs, and a test checks the Excel import against the answer keys.</p>
+   <p class="dek">Reading the sheet, checking required fields, generating IDs and validating the schema are plain code (pandas, openpyxl, Pydantic). Known column names are matched with a synonym table. Only if a column is still unmatched, or one cell holds several acceptance criteria, does the adapter make one LLM call. You confirm its suggestion on the Upload page before the run starts, and each mapping is written into the JSON as a note. Required fields are the same as in the PDF import (goal and acceptance criteria): a missing role or benefit is a review finding, not an incomplete story. Criteria are split per line or bullet; a semicolon separates criteria only in a one-line cell. Both rules were fixed after the first Excel evaluation runs, and a test checks the Excel import against the answer keys. With the fix, Gate 1 on the Excel files matches the PDF runs (22/23 on the development sample, 14/17 on the unseen sample).</p>
    <h3>Columns of a backlog export (as in the Excel samples)</h3>
    <table class="stack">
     <thead><tr><th>Column</th><th>Required</th><th>Also recognised as</th></tr></thead>
@@ -428,10 +428,10 @@ fill('verRows',[
 fill('evalRows',[
  ['Stories extracted','32/32 → 32/32','32/32','24/24'],
  ['Criteria copied correctly','25/32 → 32/32','32/32','–'],
- ['Defect detection percentage','60 % → 90.5 %','90.5–95.2 % (3 runs)','64.7–70.6 % (7B, 3 runs; rules 9/10)'],
- ['Defects only a real model can find','2/6 → 3/5','3–4/5','1–2/5 (7B)'],
+ ['Defect detection percentage','60 % → 90.5 %','90.5–95.2 % (3 PDF runs; 81.0–85.7 % in 2 Excel runs)','64.7–70.6 % (7B, 5 runs, PDF and Excel; rules 9/10)'],
+ ['Defects only a real model can find','2/6 → 3/5','3–4/5 (PDF), 1–2/5 (Excel)','1–2/5 (7B)'],
  ['Duplicates (RAG)','0/2 → 2/2','2/2','1/2'],
- ['Gate 1 decisions as expected','23/24 → 24/24','22/24 → 22/23 (stricter Gate 1)','11/17 → 12/17 → 13/17 (stricter Gate 1, conflict rule fix)'],
+ ['Gate 1 decisions as expected','23/24 → 24/24','22/24 → 22/23 (stricter Gate 1; also in Excel)','11/17 → 12/17 → 13/17 (stricter Gate 1, conflict rule fix); Excel 14/17'],
  ['Impact analysis version 2','17/32 → 32/32','–','–'],
  ['Boundary values generated (first 10 stories)','10/15 → 15/15','–','–'],
  ['Negative cases / cases without pre- or postcondition','–','–','–'],
