@@ -282,6 +282,7 @@ STORIES = [
             "Der Betrag muss mindestens 0,01 EUR betragen; Beträge mit mehr als 2 Nachkommastellen werden abgelehnt",
         ],
         prio="Hoch",
+        gate1="either",
         defects=[
             D(
                 "contradicts_domain",

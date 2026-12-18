@@ -79,7 +79,8 @@ def test_report_renders(review_result):
 def test_full_stage_designs_the_expected_boundaries(ws):
     res = evaluate(ws, V1, CATALOG, "full")
     found, expected = map(int, res["design"]["boundary_coverage"].split("/"))
-    assert expected >= 30 and found / expected >= 0.9
+    # REQ-006 and REQ-014 stop at Gate 1 (policy conflicts), so their boundaries are not designed
+    assert expected >= 25 and found / expected >= 0.9
 
 
 def test_duplicate_search_finds_the_reworded_story(store):

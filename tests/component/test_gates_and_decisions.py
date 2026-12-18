@@ -86,3 +86,45 @@ def test_sign_off_send_back_requires_target():
         D.sign_off(s, False)
     D.sign_off(s, True, summary="edited")
     assert s.signed_off and s.report["status"] == "Final" and s.report["summary"]["edited_by_person"]
+
+
+def _story():
+    return Requirement(
+        id="REQ-001",
+        title="Transfer",
+        goal="transfer money quickly",
+        benefit="my payments are flexible",
+        acceptance_criteria=["Transfers of at most 5000 EUR are executed"],
+        source=Source(file="f"),
+    )
+
+
+def test_gate1_major_rule_finding_blocks_despite_high_score():
+    """A policy conflict found by a code rule costs only 15 points, but it must stop the story at Gate 1."""
+    f = Finding(
+        type="consistency",
+        severity="major",
+        text="contradicts the payment policy (rule check)",
+        evidence="5000",
+    )
+    rv = ReviewResult(req_id="REQ-001", score=85, findings=[f])
+    g = gate1([_story()], {"REQ-001": rv}, GatesCfg())
+    assert g.failed_ids == ["REQ-001"]
+    assert g.details["stories"]["REQ-001"]["blocking_rule_findings"]
+
+
+def test_gate1_vague_word_only_in_goal_or_benefit_does_not_block():
+    """The criteria can still be tested, so a vague word in the goal or benefit only costs points."""
+    f = Finding(
+        type="ambiguity", severity="major", text="vague word 'flexible' (rule check)", evidence="flexible"
+    )
+    rv = ReviewResult(req_id="REQ-001", score=85, findings=[f])
+    assert gate1([_story()], {"REQ-001": rv}, GatesCfg()).passed_ids == ["REQ-001"]
+
+
+def test_gate1_model_major_finding_does_not_block_on_its_own():
+    f = Finding(
+        type="testability", severity="major", text="the error message is not specified", evidence="5000"
+    )
+    rv = ReviewResult(req_id="REQ-001", score=85, findings=[f])
+    assert gate1([_story()], {"REQ-001": rv}, GatesCfg()).passed_ids == ["REQ-001"]

@@ -11,8 +11,19 @@ def run_v1(ws):
     s = ws.import_file(SAMPLES / "banking_requirements_v1.pdf")
     ws.confirm(s)
     assert ws.run(s) == "gate1_review"
-    # the planted defects of the development sample: 7 stories fail Gate 1 with the rule-based mock
-    assert s.gate1.failed_ids == ["REQ-003", "REQ-005", "REQ-007", "REQ-013", "REQ-016", "REQ-027", "REQ-029"]
+    # the planted defects of the development sample: 9 stories fail Gate 1 with the rule-based mock;
+    # REQ-006 and REQ-014 have a high score but a policy conflict found by a code rule, which blocks on its own
+    assert s.gate1.failed_ids == [
+        "REQ-003",
+        "REQ-005",
+        "REQ-006",
+        "REQ-007",
+        "REQ-013",
+        "REQ-014",
+        "REQ-016",
+        "REQ-027",
+        "REQ-029",
+    ]
     D.gate1_action(
         s,
         "REQ-003",
@@ -39,8 +50,17 @@ def run_v1(ws):
 def test_v1_end_to_end_with_report(ws):
     s = run_v1(ws)
     m = s.report["metrics"]
-    assert m["approved"] == 26 and m["coverage"] == 1.0
-    assert m["not_approved"] == ["REQ-005", "REQ-007", "REQ-013", "REQ-016", "REQ-027", "REQ-029"]
+    assert m["approved"] == 24 and m["coverage"] == 1.0
+    assert m["not_approved"] == [
+        "REQ-005",
+        "REQ-006",
+        "REQ-007",
+        "REQ-013",
+        "REQ-014",
+        "REQ-016",
+        "REQ-027",
+        "REQ-029",
+    ]
     assert m["ready"] is False  # not ready while stories with defects are not approved
     files = ws.export(s)
     assert set(files) == {"xlsx", "csv", "json", "report_json", "html"}

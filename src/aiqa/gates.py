@@ -17,6 +17,21 @@ def score(findings: list) -> int:
     return max(0, 100 - sum(SEV_PENALTY[str(f.severity)] for f in counted))
 
 
+def blocking_rule_findings(r: Requirement, findings: list) -> list[str]:
+    """Major findings of a code rule block Gate 1 on their own: rule findings are reliable, and one major defect
+    (a conflict with a policy, a vague word in a criterion) must not pass because it costs only 15 points.
+    A vague word only in the goal or benefit does not block: the criteria can still be tested."""
+    criteria = " ".join(r.acceptance_criteria + r.business_rules).lower()
+    out = []
+    for f in findings:
+        if str(f.severity) != "major" or "(rule check)" not in f.text:
+            continue
+        if f.type == "ambiguity" and f.evidence and f.evidence.lower() not in criteria:
+            continue
+        out.append(f.text[:120])
+    return out
+
+
 def gate1(reqs: list[Requirement], reviews: dict[str, ReviewResult], cfg: GatesCfg) -> GateResult:
     passed, failed, details = [], [], {}
     for r in reqs:
@@ -24,9 +39,12 @@ def gate1(reqs: list[Requirement], reviews: dict[str, ReviewResult], cfg: GatesC
         if rv is None:
             continue
         critical = any(str(f.severity) == "critical" for f in rv.findings)
-        ok = rv.score >= cfg.gate1_min_score and not critical and r.status == "complete"
+        blocking = blocking_rule_findings(r, rv.findings)
+        ok = rv.score >= cfg.gate1_min_score and not critical and not blocking and r.status == "complete"
         (passed if ok else failed).append(r.id)
         details[r.id] = {"score": rv.score, "critical": critical, "status": r.status}
+        if blocking:
+            details[r.id]["blocking_rule_findings"] = blocking
     return GateResult(
         gate="gate1",
         passed=not failed,

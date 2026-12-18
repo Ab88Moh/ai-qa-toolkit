@@ -270,7 +270,7 @@ stories:
   - type: contradicts_domain
     layer: rules
     note: 'payment policy: minimum 1 EUR, story: 0,01 EUR (found by the first evaluation, not planted on purpose)'
-  gate1: pass
+  gate1: either
   techniques:
   - equivalence_partitioning
   - boundary_value_analysis

@@ -40,7 +40,7 @@ Answer key: `samples/banking_catalog.yaml`. Expected Gate 1 result: pass, fail, 
 | S07 | Remember this device | en | Placeholder / open point (TBD) | code rule | TBD | fail |
 | S12 | Joint accounts | en | "and/or" leaves the rule open | code rule | 'and/or' leaves the rule open | either |
 | S13 | Account services | en | Compound story (should be split) | language model | three features in one story; should be split | either |
-| S14 | Überweisungslimit | de | Contradiction with a domain document | code rule | payment policy: minimum 1 EUR, story: 0,01 EUR (found by the first evaluation, not planted on purpose) | pass |
+| S14 | Überweisungslimit | de | Contradiction with a domain document | code rule | payment policy: minimum 1 EUR, story: 0,01 EUR (found by the first evaluation, not planted on purpose) | either |
 | S16 | Echtzeitüberweisung | de | Vague words, German | code rule | schnell, angemessen | fail |
 | S18 | Auslandsüberweisung | de | Missing unit | language model | '2' has no currency | either |
 | S18 | Auslandsüberweisung | de | Mixed language inside one story | code rule | German story, English criteria | either |

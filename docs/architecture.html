@@ -90,7 +90,7 @@ html{scroll-padding-top:24px}
 <body>
 
 <header class="band"><div class="wrap">
- <span class="tab">Architecture, v0.5 (banking: development and unseen sample)</span>
+ <span class="tab">Architecture, v0.6 (banking: development and unseen sample, stricter Gate 1)</span>
  <h1>AI QA Toolkit: seven agents where judgment is needed, plain code everywhere else</h1>
  <p class="dek">A requirements PDF (or an Excel sheet) goes in. <b>Plain code with an LLM helper</b> extracts the user stories into validated JSON, and a <b>RAG pipeline</b> indexes them, together with domain documents, past tests and defects, and tool documentation, in Qdrant. You can search all stories by keyword in the GUI, and a new PDF version triggers an <b>impact analysis</b> that re-runs only what changed. An <b>orchestrator agent</b> then hands each step to one of five specialist agents: review, rewrite, test design, quality judge and tool selection. At the end, <b>plain code</b> builds the test design completion report, and the LLM writes only its summary paragraph. <b>Gates 1 and 2 are fixed rules the agents cannot skip</b>, and a person makes the final decision at three points in the Streamlit GUI. No paid accounts are needed. You develop on your PC with a mock LLM; the real Ollama models and the tool benchmarks run on free GitHub Actions runners or in GitHub Codespaces. OpenAI and Claude stay optional and are switched on only if you add a key.</p>
  <nav class="scroll" aria-label="Sections"><a href="#agents">Agents</a><a href="#adapter">Input</a><a href="#checks">Code checks</a><a href="#rag">RAG</a><a href="#versions">New versions</a><a href="#evaluation">Evaluation</a><a href="#tools">Tool selection</a><a href="#report">Report</a><a href="#human">Human in the loop</a><a href="#gui">GUI</a><a href="#where">Where it runs</a><a href="#devops">DevOps</a><a href="#repo">Repository</a></nav>
@@ -209,7 +209,7 @@ html{scroll-padding-top:24px}
   <thead><tr><th>Measure</th><th class="num">Development sample, qwen2.5:3b (first → best run)</th><th class="num">qwen2.5:7b</th><th class="num">Unseen banking sample</th></tr></thead>
   <tbody id="evalRows"></tbody>
  </table>
- <p class="note">Each development run led to code checks described above; the unseen banking sample is never used for tuning and is measured next. Full list of planted defects: docs/PLANTED-DEFECTS.md.</p>
+ <p class="note">Each development run led to code checks described above; the unseen banking sample is never used for tuning. Its first 7B run showed that the code rules generalise (9/10) but the model findings do not (1/5 vs 4/5), and that Gate 1 was too lenient: since then a major finding of a code rule (a policy conflict, a vague word in a criterion) blocks Gate 1 on its own. Gaps found there (the unit "weeks", two German vague words, one duplicate at similarity 0.674) are recorded, not fixed, so the sample stays unseen. Full list of planted defects: docs/PLANTED-DEFECTS.md.</p>
 </div></section>
 
 <section class="band" id="tools" style="padding-top:0"><div class="wrap">
@@ -426,12 +426,12 @@ fill('verRows',[
  R.innerHTML=g;
 }
 fill('evalRows',[
- ['Stories extracted','32/32 → 32/32','32/32','–'],
+ ['Stories extracted','32/32 → 32/32','32/32','24/24'],
  ['Criteria copied correctly','25/32 → 32/32','32/32','–'],
- ['Defect detection percentage','60 % → 90.5 %','95.2 % (2 runs)','–'],
- ['Defects only a real model can find','2/6 → 3/5','4/5','–'],
- ['Duplicates (RAG)','0/2 → 2/2','2/2','–'],
- ['Gate 1 decisions as expected','23/24 → 24/24','22–23/24','–'],
+ ['Defect detection percentage','60 % → 90.5 %','95.2 % (2 runs)','64.7 % (7B, rules 9/10)'],
+ ['Defects only a real model can find','2/6 → 3/5','4/5','1/5 (7B)'],
+ ['Duplicates (RAG)','0/2 → 2/2','2/2','1/2'],
+ ['Gate 1 decisions as expected','23/24 → 24/24','22–23/24','11/17 (before the stricter Gate 1)'],
  ['Impact analysis version 2','17/32 → 32/32','–','–'],
  ['Boundary values generated (first 10 stories)','10/15 → 15/15','–','–'],
  ['Negative cases / cases without pre- or postcondition','–','–','–'],

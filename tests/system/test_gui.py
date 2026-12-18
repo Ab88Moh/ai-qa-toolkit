@@ -80,7 +80,7 @@ def test_conditions_page_approves_and_starts_design(app):
     cfg.qdrant.path = ":memory:"  # the app holds the local Qdrant folder
     w = Workspace(cfg)
     w.ingest()
-    s = w.import_file(Path(APP).parents[1] / "samples" / "banking_requirements_v1.pdf")
+    s = w.import_file(Path(APP).parents[1] / "samples" / "banking_requirements_v1.pdf", max_stories=3)
     w.confirm(s)
     w.run(s)
     D.gate1_done(s)

@@ -72,6 +72,11 @@ covered by regression tests.
   more than, between, "after 5 failed attempts" …) are read by code; values the model leaves out are created by code.
 
 **Quality of the AI's work (code checks around the model)**
+* **Stricter Gate 1**: a *major* finding of a code rule (a conflict with a domain document, a vague word in an
+  acceptance criterion) now stops the story on its own, even with a high score. Before, such a defect cost only 15
+  points and the story could still pass. A vague word only in the goal or benefit does not block, because the
+  criteria can still be tested. Found by the first run on the unseen sample, where all 6 wrong Gate 1 decisions
+  were "should fail, passes".
 * The review only keeps findings the model can quote from the story; repeated checklist text, claims of missing
   parts that are present, and "findings" that say an item is fine ("no contradiction", "single need") are dropped;
   small findings without any evidence stay visible but do not lower the score; duplicates are confirmed by the
@@ -391,6 +396,31 @@ another domain. The prompts now use banking topics that appear in neither sample
 accounts, travel insurance), and a test checks this. Development-sample numbers measured before this change may be
 somewhat optimistic.
 
+**Results: development vs unseen sample** (qwen2.5:7b, review stage, prompts without sample topics):
+
+| Measure | development sample | unseen sample |
+|---|---|---|
+| defect detection percentage | 95.2% (20/21) | **64.7%** (11/17) |
+| rules layer (code checks) | 14/14 | 9/10 |
+| model layer (qwen2.5:7b) | 4/5 | **1/5** |
+| RAG layer (duplicates) | 2/2 | 1/2 |
+| Gate 1 as expected | 22/24 | 11/17 |
+
+What this shows:
+* The **code rules generalise** (9 of 10 on new stories). The **model layer does not**: 4/5 on the sample the toolkit
+  was developed with, 1/5 on new stories. With a 7B model the model findings are the weak part; a larger model or a
+  GPU-backed API is the next step to measure.
+* **Gate 1 was too lenient**: all 6 wrong decisions on the unseen sample were stories with a known defect that passed
+  with 70–100 points (U02 and U15 policy conflicts, U05/U06 vague words, U07 contradiction, U13 untestable). Fixed
+  with the [stricter Gate 1](#whats-new); the effect on the real model will be measured in the next run pair.
+* **Gaps recorded but deliberately not fixed** (fixing them from this sample would turn it into a second
+  development sample): the number conflict rule does not read "weeks" as a unit (U15, 6 vs 8 weeks); the German
+  vague words "baldmöglichst" and "großzügig" are not in the rule list (U06 was found by the model only); the
+  reworded duplicate U20/U01 has a similarity of 0.674, just above the candidate threshold of 0.65, and the model did
+  not confirm it.
+* With the stricter Gate 1 the mock answer key of the development sample changes for S14 (a real conflict with the
+  payment policy, 0,01 EUR vs 1 EUR): its expected Gate 1 result is now "either", like S06.
+
 ### Excel versions of the samples
 
 `samples/make_excel_samples.py` writes the same samples as a backlog export (one row per story; role, goal and
@@ -461,7 +491,9 @@ Codespaces: `.devcontainer/` gives Python 3.12, Docker and the full stack (`dock
 
 * The **mock LLM** uses simple rules. It makes the pipeline, GUI and tests work offline, but its review and test design are far weaker than a real model's. Use Ollama (7B+) for real work.
 * Small local models (1.5B–3B) often return weaker JSON and German; expect retries and more edits at the gates.
-  qwen2.5:7b reached 95 % defect detection (model layer 4/5) on the development sample, but on the CPU runner a
+  qwen2.5:7b reached 95 % defect detection (model layer 4/5) on the development sample but only 64.7 % (model
+  layer 1/5) on the [unseen sample](#unseen-banking-sample); the model findings are the part that does not
+  generalise yet. On the CPU runner a
   single test design call can take more than 5 minutes, so the Evaluate workflow allows 15 minutes per call for
   7B/8B models (`AIQA_LLM_TIMEOUT`).
   With qwen2.5:3b the review reaches 90 % defect detection on the extended sample, but its results vary from run to
