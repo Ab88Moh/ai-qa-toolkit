@@ -255,6 +255,36 @@ Input adapters and the report builder are **plain code with one optional LLM cal
 
 ## RAG
 
+The model does not know the bank's own rules, and a small local model cannot read all documents at once. RAG
+(retrieval-augmented generation) therefore gives each agent only the few passages it needs, with their source.
+
+![RAG: knowledge sources, indexing, Qdrant collections, hybrid search, the agents that use it, and the result a person checks](docs/img/rag-diagram.png)
+
+**Why the project needs it**
+* **Consistency with domain documents** (ISTQB review): "transfers from 0,01 EUR" looks correct on its own; only the
+  payment policy says 1 EUR. The policy passage is retrieved while the story is reviewed.
+* **Small model, small context**: on a CPU, 3B/7B models are slow with long prompts, so only the top 3–5 passages
+  are sent instead of every document.
+* **A view over all stories**: duplicates (also English vs German) and the matching of version 1 and 2 for the
+  impact analysis need a search over all stories, not one story at a time.
+* **Learning from the past without retraining**: past defects raise the priority of related test conditions;
+  approved tests of the same topic serve as examples. A new line in `defects.csv` works at once.
+* **Confidential documents stay local** and every finding names its source, so a person can check it at the gate.
+
+**What each agent retrieves**
+
+| Agent | Collection | Used for |
+|---|---|---|
+| Review | `requirements`, `domain_docs` | duplicate candidates (confirmed by the model); number conflicts with policies |
+| Rewrite | `domain_docs` | the policy's terms in the proposed criteria |
+| Test analysis | `domain_docs`, `test_history` (defects) | policy limits in conditions; risk-based priority |
+| Test design | `domain_docs`, `test_history` | boundary values from policies; past tests of the same topic as examples |
+| Judge | `domain_docs` | expected results checked against the policy |
+| Impact analysis | embeddings of both versions | stories matched between versions, also when moved or renamed |
+| Tool selection | `tool_knowledge` | tool notes for the benchmark ranking |
+
+**Technical details**
+
 * **Qdrant**: local folder mode on a laptop (no Docker), server mode in Codespaces/CI. One setting: `qdrant.mode`.
 * **Collections**: `requirements` (all versions, `current` flag), `domain_docs`, `test_history` (tests and defects), `tool_knowledge`.
 * **Hybrid search**: dense vectors (`paraphrase-multilingual-MiniLM-L12-v2` via fastembed, English and German in one space) + keyword vectors with English/German stemming and German compound endings, fused with RRF.
@@ -403,28 +433,34 @@ somewhat optimistic.
 
 **Results: development vs unseen sample** (qwen2.5:7b, review stage, prompts without sample topics):
 
-| Measure | development sample | unseen sample |
-|---|---|---|
-| defect detection percentage | 95.2% (20/21) | **64.7%** (11/17) |
-| rules layer (code checks) | 14/14 | 9/10 |
-| model layer (qwen2.5:7b) | 4/5 | **1/5** |
-| RAG layer (duplicates) | 2/2 | 1/2 |
-| Gate 1 as expected | 22/24 | 11/17 |
-| Gate 1 as expected, stricter Gate 1 | 22/23 | **12/17** |
+Three runs per sample, each after one change (run 1: before the stricter Gate 1; run 2: stricter Gate 1; run 3:
+number conflict rule fixed). The review prompts were the same in all three runs, so differences in the model layer
+show the run-to-run variation of the model.
 
-The second line is the run after the [stricter Gate 1](#whats-new) (S14 now counts as "either" on the development
-sample, so it is not counted). On the development sample S06 and S14 (policy conflicts) are now stopped and no clean
-story is blocked; S28 still passes because the model rated its "untestable" finding as a model finding, which only
-costs points. On the unseen sample U02 and U05 now fail as expected; U01 failed wrongly through a false alarm of the
-number conflict rule, which is fixed since then (expected: 13/17 in the next run).
+| Measure | development: run 1 → run 3 | unseen: run 1 → run 3 |
+|---|---|---|
+| defect detection percentage | 95.2% → 90.5% (range 90.5–95.2%) | **64.7% → 70.6%** (range 64.7–70.6%) |
+| rules layer (code checks) | 14/14 in every run | 9/10 in every run |
+| model layer (qwen2.5:7b) | 4/5 → 3/5 | **1/5 → 2/5** |
+| RAG layer (duplicates) | 2/2 in every run | 1/2 in every run |
+| Gate 1 as expected | 22/24 → **22/23** | 11/17 → 12/17 → **13/17** |
+
+* **Gate 1, development sample**: with the stricter Gate 1, S06 and S14 (policy conflicts) are stopped and no clean
+  story is blocked (S14 now counts as "either", so 23 decisions are counted). S28 still passes: the model reported
+  its "untestable" defect as a major finding in one run and missed it in the next, and model findings only cost points.
+* **Gate 1, unseen sample**: the stricter Gate 1 stopped U02 and U05 (11 → 12); the fixed number conflict rule no
+  longer fails U01 wrongly (12 → 13, as expected).
+* **The model varies from run to run**: S28 and U09 were found in one run and missed in the next. With 5 model-layer
+  defects per sample, one finding more or less moves the detection percentage by about 5 points, so single runs
+  should be read as a range, not as an exact value.
 
 What this shows:
-* The **code rules generalise** (9 of 10 on new stories). The **model layer does not**: 4/5 on the sample the toolkit
-  was developed with, 1/5 on new stories. With a 7B model the model findings are the weak part; a larger model or a
+* The **code rules generalise** (9 of 10 on new stories, in every run). The **model layer does not**: 3–4/5 on the
+  sample the toolkit was developed with, 1–2/5 on new stories. With a 7B model the model findings are the weak part; a larger model or a
   GPU-backed API is the next step to measure.
 * **Gate 1 was too lenient**: all 6 wrong decisions on the unseen sample were stories with a known defect that passed
   with 70–100 points (U02 and U15 policy conflicts, U05/U06 vague words, U07 contradiction, U13 untestable). Fixed
-  with the [stricter Gate 1](#whats-new) (11/17 → 12/17, see above).
+  with the [stricter Gate 1](#whats-new) and the number conflict fix (11/17 → 13/17, see above).
 * **The remaining wrong Gate 1 decisions are model errors**: the model found U06 (vague words) and U13 (untestable)
   but rated them *minor*, and it missed the contradiction in U07 completely (score 100). Letting the model's major
   findings block would not help here. More code rules cannot close this gap without tuning on this sample; a larger
@@ -507,8 +543,8 @@ Codespaces: `.devcontainer/` gives Python 3.12, Docker and the full stack (`dock
 
 * The **mock LLM** uses simple rules. It makes the pipeline, GUI and tests work offline, but its review and test design are far weaker than a real model's. Use Ollama (7B+) for real work.
 * Small local models (1.5B–3B) often return weaker JSON and German; expect retries and more edits at the gates.
-  qwen2.5:7b reached 95 % defect detection (model layer 4/5) on the development sample but only 64.7 % (model
-  layer 1/5) on the [unseen sample](#unseen-banking-sample); the model findings are the part that does not
+  qwen2.5:7b reached 90–95 % defect detection (model layer 3–4/5) on the development sample but only 65–71 %
+  (model layer 1–2/5) on the [unseen sample](#unseen-banking-sample); the model findings are the part that does not
   generalise yet. On the CPU runner a
   single test design call can take more than 5 minutes, so the Evaluate workflow allows 15 minutes per call for
   7B/8B models (`AIQA_LLM_TIMEOUT`).
@@ -532,6 +568,34 @@ Codespaces: `.devcontainer/` gives Python 3.12, Docker and the full stack (`dock
 * The **number conflict rule** reports one known false alarm in the sample: a postal code with 5 digits vs. the
   6-digit one-time code (both mention a "code"). It is labelled "possible conflict, please check".
 * **Qdrant local mode** allows one process at a time: close the GUI before running `aiqa index` or `aiqa run` on the same data folder (or use server mode).
+
+## Lessons learned and future work
+
+**Lessons learned**
+* **Measure on documents the toolkit was not developed with.** The development sample reached 90–95 % defect
+  detection with 7B, the unseen sample 65–71 %. Without the unseen sample the toolkit would look far better than it is.
+* **Prompt examples can leak the answer key.** Examples taken from the planted defects showed the model what to look
+  for; prompt examples now come from topics in neither sample, and a test checks this.
+* **Code rules generalise, the model findings less so** (rules 9/10, model 1–2/5 on unseen stories). The hybrid design
+  (model for meaning, code for form, a person at the gates) is what makes the results usable.
+* **A gate is only as strict as its rule.** A points threshold alone let stories with one major defect pass; a major
+  finding of a code rule now blocks on its own. A stricter gate also makes false alarms more costly, so each rule
+  must follow its own definition exactly (see the number conflict fix).
+
+**Future work**
+* **Change request for the author.** Accepted or edited criteria at Gate 1 change only the toolkit's copy of the
+  story (`data/runs/<run>/`), never the source PDF or Excel file, because the author owns the requirements
+  (ISTQB: the reviewer reports, the author fixes). The audit trail records *that* criteria were changed, not the old
+  and new text. An export per story (Story ID, original criteria, agreed criteria, open questions) would let the
+  author update the document or backlog; the next version would then show these stories as unchanged in the impact
+  analysis.
+* **A larger model or a GPU-backed API** to measure whether the model layer improves on the unseen sample (1–2/5 with
+  qwen2.5:7b).
+* **Measure the rewrite proposals**: Evaluate measures the review and Gate 1, not the quality of the proposed
+  Given/When/Then criteria.
+* **The recorded gaps of the unseen sample** ("weeks" as a unit, two German vague words, the U20 duplicate), to be
+  fixed and then measured on a new unseen sample, so that no sample is used for both tuning and measuring.
+* **GUI demo and manual test** (`docs/MANUAL-TEST.md`) to be updated for the banking samples.
 
 ## Project layout
 

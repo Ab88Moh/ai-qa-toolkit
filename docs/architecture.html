@@ -209,7 +209,7 @@ html{scroll-padding-top:24px}
   <thead><tr><th>Measure</th><th class="num">Development sample, qwen2.5:3b (first → best run)</th><th class="num">qwen2.5:7b</th><th class="num">Unseen banking sample</th></tr></thead>
   <tbody id="evalRows"></tbody>
  </table>
- <p class="note">Each development run led to code checks described above; the unseen banking sample is never used for tuning. Its first 7B run showed that the code rules generalise (9/10) but the model findings do not (1/5 vs 4/5), and that Gate 1 was too lenient: since then a major finding of a code rule (a policy conflict, a vague word in a criterion) blocks Gate 1 on its own. Gaps found there (the unit "weeks", two German vague words, one duplicate at similarity 0.674) are recorded, not fixed, so the sample stays unseen. The second unseen run (12/17 Gate 1 decisions) showed one false alarm of the number conflict rule (a loan term compared with deposit terms); the rule now reports a conflict only if no retrieved passage of the same document states the story's number. The remaining wrong decisions are model errors (findings rated too low or missed). Full list of planted defects: docs/PLANTED-DEFECTS.md.</p>
+ <p class="note">Each development run led to code checks described above; the unseen banking sample is never used for tuning. Its first 7B run showed that the code rules generalise (9/10) but the model findings do not (1/5 vs 4/5), and that Gate 1 was too lenient: since then a major finding of a code rule (a policy conflict, a vague word in a criterion) blocks Gate 1 on its own. Gaps found there (the unit "weeks", two German vague words, one duplicate at similarity 0.674) are recorded, not fixed, so the sample stays unseen. The second unseen run (12/17 Gate 1 decisions) showed one false alarm of the number conflict rule (a loan term compared with deposit terms); the rule now reports a conflict only if no retrieved passage of the same document states the story's number. The third run confirmed the fix (13/17). The remaining wrong decisions are model errors (findings rated too low or missed) and the recorded gaps; the model layer varies by about one finding from run to run. Full list of planted defects: docs/PLANTED-DEFECTS.md.</p>
 </div></section>
 
 <section class="band" id="tools" style="padding-top:0"><div class="wrap">
@@ -428,10 +428,10 @@ fill('verRows',[
 fill('evalRows',[
  ['Stories extracted','32/32 → 32/32','32/32','24/24'],
  ['Criteria copied correctly','25/32 → 32/32','32/32','–'],
- ['Defect detection percentage','60 % → 90.5 %','95.2 % (2 runs)','64.7 % (7B, rules 9/10)'],
- ['Defects only a real model can find','2/6 → 3/5','4/5','1/5 (7B)'],
+ ['Defect detection percentage','60 % → 90.5 %','90.5–95.2 % (3 runs)','64.7–70.6 % (7B, 3 runs; rules 9/10)'],
+ ['Defects only a real model can find','2/6 → 3/5','3–4/5','1–2/5 (7B)'],
  ['Duplicates (RAG)','0/2 → 2/2','2/2','1/2'],
- ['Gate 1 decisions as expected','23/24 → 24/24','22/24 → 22/23 (stricter Gate 1)','11/17 → 12/17 (stricter Gate 1)'],
+ ['Gate 1 decisions as expected','23/24 → 24/24','22/24 → 22/23 (stricter Gate 1)','11/17 → 12/17 → 13/17 (stricter Gate 1, conflict rule fix)'],
  ['Impact analysis version 2','17/32 → 32/32','–','–'],
  ['Boundary values generated (first 10 stories)','10/15 → 15/15','–','–'],
  ['Negative cases / cases without pre- or postcondition','–','–','–'],
