@@ -248,16 +248,25 @@ def quantities(text: str) -> list[tuple[str, float, set[str]]]:
 def number_conflicts(story: str, passages: list[dict], min_topic: float = 0.15) -> list[dict]:
     """Possible contradictions with domain documents: the document states a different number for the same unit
     AND the same topic (e.g. 5 failed logins in the story, 3 failed logins in the security policy), and never
-    the story's number. Reported as 'possible conflict' for a person to check."""
+    the story's number. Reported as 'possible conflict' for a person to check.
+    "Never" means in none of the retrieved passages of the same document: a loan term of 12 months is no conflict
+    with a deposit term of 3-60 months when the loan passage of the same policy states 12 months."""
     mine = quantities(story)
+    if not mine:
+        return []
+    stated: dict[tuple[str, str], list[tuple[float, set[str]]]] = {}  # (document, unit) -> values with topic
+    for p in passages:
+        for u, v, t in quantities(p["text"]):
+            stated.setdefault((p.get("source", ""), u), []).append((v, t))
     out = []
     for p in passages:
-        if not mine or overlap(story, p["text"]) < min_topic:
+        if overlap(story, p["text"]) < min_topic:
             continue
         theirs = quantities(p["text"])
         for unit, value, topic in mine:
             related = [(v, t) for u, v, t in theirs if u == unit and _related(topic, t)]
-            if related and value not in {v for v, _ in related}:
+            elsewhere = {v for v, t in stated.get((p.get("source", ""), unit), []) if _related(topic, t)}
+            if related and value not in elsewhere:
                 other = ", ".join(f"{v:g}" for v in sorted({v for v, _ in related}))
                 out.append(
                     _f(

@@ -127,3 +127,30 @@ def test_accepted_placeholder_proposal_is_counted_once(store, reqs_v1):
     r.acceptance_criteria = ["Given a customer, then the session ends after a [measurable value] time"]
     rv = ReviewAgent(MockLLM(), store).review(r)
     assert sum(1 for f in rv.findings if str(f.severity) == "critical") == 1
+
+
+def test_number_stated_in_another_passage_of_the_same_document_is_no_conflict():
+    """A conflict needs a document that never states the story's number: one passage with a different term of
+    another product (deposits) does not count when another passage of the same document states the number."""
+    story = "Given a rental period between 6 and 36 months, when I book a safe deposit box, then the price is shown"
+    boxes = {
+        "source": "policy.md",
+        "text": "## 1 Boxes Safe deposit boxes: rental period 6 to 36 months.",
+    }
+    deposits = {
+        "source": "policy.md",
+        "text": "## 2 Coins Coin boxes: rental period 1 to 12 months.",
+    }
+    assert checks.number_conflicts(story, [deposits, boxes]) == []
+    assert checks.number_conflicts(
+        story, [deposits]
+    )  # without the boxes passage the conflict is still reported
+
+
+def test_conflict_with_the_same_topic_is_still_reported():
+    story = "Given a rental period of up to 48 months, when I book a safe deposit box, then the booking is accepted"
+    boxes = {
+        "source": "policy.md",
+        "text": "## 1 Boxes Safe deposit boxes: rental period at most 36 months.",
+    }
+    assert checks.number_conflicts(story, [boxes])

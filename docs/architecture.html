@@ -209,7 +209,7 @@ html{scroll-padding-top:24px}
   <thead><tr><th>Measure</th><th class="num">Development sample, qwen2.5:3b (first → best run)</th><th class="num">qwen2.5:7b</th><th class="num">Unseen banking sample</th></tr></thead>
   <tbody id="evalRows"></tbody>
  </table>
- <p class="note">Each development run led to code checks described above; the unseen banking sample is never used for tuning. Its first 7B run showed that the code rules generalise (9/10) but the model findings do not (1/5 vs 4/5), and that Gate 1 was too lenient: since then a major finding of a code rule (a policy conflict, a vague word in a criterion) blocks Gate 1 on its own. Gaps found there (the unit "weeks", two German vague words, one duplicate at similarity 0.674) are recorded, not fixed, so the sample stays unseen. Full list of planted defects: docs/PLANTED-DEFECTS.md.</p>
+ <p class="note">Each development run led to code checks described above; the unseen banking sample is never used for tuning. Its first 7B run showed that the code rules generalise (9/10) but the model findings do not (1/5 vs 4/5), and that Gate 1 was too lenient: since then a major finding of a code rule (a policy conflict, a vague word in a criterion) blocks Gate 1 on its own. Gaps found there (the unit "weeks", two German vague words, one duplicate at similarity 0.674) are recorded, not fixed, so the sample stays unseen. The second unseen run (12/17 Gate 1 decisions) showed one false alarm of the number conflict rule (a loan term compared with deposit terms); the rule now reports a conflict only if no retrieved passage of the same document states the story's number. The remaining wrong decisions are model errors (findings rated too low or missed). Full list of planted defects: docs/PLANTED-DEFECTS.md.</p>
 </div></section>
 
 <section class="band" id="tools" style="padding-top:0"><div class="wrap">
@@ -431,7 +431,7 @@ fill('evalRows',[
  ['Defect detection percentage','60 % → 90.5 %','95.2 % (2 runs)','64.7 % (7B, rules 9/10)'],
  ['Defects only a real model can find','2/6 → 3/5','4/5','1/5 (7B)'],
  ['Duplicates (RAG)','0/2 → 2/2','2/2','1/2'],
- ['Gate 1 decisions as expected','23/24 → 24/24','22–23/24','11/17 (before the stricter Gate 1)'],
+ ['Gate 1 decisions as expected','23/24 → 24/24','22/24 → 22/23 (stricter Gate 1)','11/17 → 12/17 (stricter Gate 1)'],
  ['Impact analysis version 2','17/32 → 32/32','–','–'],
  ['Boundary values generated (first 10 stories)','10/15 → 15/15','–','–'],
  ['Negative cases / cases without pre- or postcondition','–','–','–'],
@@ -441,7 +441,7 @@ fill('checkRows',[
  ['PDF import','A role or benefit is kept only if the section has an "As a …" / "so that …" clause; a single story the model split is kept as one','No invented parts; splitting stays the author\'s decision'],
  ['New version','Sections whose text did not change are taken over without a model call; versions compared on the document text; different numbers or a filled TBD = changed; "wording only" decided by code (same numbers and negations)','No invented changes; version 2 of the extended sample needs 11 instead of 32 extraction calls'],
  ['Review','Vague words (EN/DE), no criteria, TBD, "and/or", no role, no benefit, mixed languages','Fixed severity, independent of the model'],
- ['Review','Number conflicts with domain documents: same unit and topic, different number (5 vs. 3 failed logins)','Reported as "possible conflict, please check"'],
+ ['Review','Number conflicts with domain documents: same unit and topic, different number (5 vs. 3 failed logins), and no retrieved passage of the same document states the story\'s number','Reported as "possible conflict, please check"; a major rule finding blocks Gate 1'],
  ['Review','Duplicate search: stories above similarity 0.72 are candidates (also English vs German); one model call per pair decides; only the later story gets the major finding','Similar topic (private vs business login) is not reported as a duplicate'],
  ['Review','Model findings must quote the story; domain findings must be about the story\'s topic and state a conflict, not an absence','Findings the model cannot back up cannot fail Gate 1'],
  ['Judge','Vague or generic expected result; case fits another story better; near-identical to an earlier case','Score capped at 3 / 2; duplicates removed'],

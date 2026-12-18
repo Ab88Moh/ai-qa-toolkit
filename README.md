@@ -77,6 +77,11 @@ covered by regression tests.
   points and the story could still pass. A vague word only in the goal or benefit does not block, because the
   criteria can still be tested. Found by the first run on the unseen sample, where all 6 wrong Gate 1 decisions
   were "should fail, passes".
+* **Number conflict rule fixed**: a conflict is reported only if *none* of the retrieved passages of the same
+  document states the story's number. Before, each passage was checked on its own, so a loan term of 12 months
+  "conflicted" with the 3–60 months of fixed-term deposits although the loan section states 12 months. Found on the
+  unseen sample (U01), where the stricter Gate 1 turned this false alarm into a wrong Gate 1 failure; the fix is the
+  rule's own definition, not a rule for one story.
 * The review only keeps findings the model can quote from the story; repeated checklist text, claims of missing
   parts that are present, and "findings" that say an item is fine ("no contradiction", "single need") are dropped;
   small findings without any evidence stay visible but do not lower the score; duplicates are confirmed by the
@@ -405,6 +410,13 @@ somewhat optimistic.
 | model layer (qwen2.5:7b) | 4/5 | **1/5** |
 | RAG layer (duplicates) | 2/2 | 1/2 |
 | Gate 1 as expected | 22/24 | 11/17 |
+| Gate 1 as expected, stricter Gate 1 | 22/23 | **12/17** |
+
+The second line is the run after the [stricter Gate 1](#whats-new) (S14 now counts as "either" on the development
+sample, so it is not counted). On the development sample S06 and S14 (policy conflicts) are now stopped and no clean
+story is blocked; S28 still passes because the model rated its "untestable" finding as a model finding, which only
+costs points. On the unseen sample U02 and U05 now fail as expected; U01 failed wrongly through a false alarm of the
+number conflict rule, which is fixed since then (expected: 13/17 in the next run).
 
 What this shows:
 * The **code rules generalise** (9 of 10 on new stories). The **model layer does not**: 4/5 on the sample the toolkit
@@ -412,7 +424,11 @@ What this shows:
   GPU-backed API is the next step to measure.
 * **Gate 1 was too lenient**: all 6 wrong decisions on the unseen sample were stories with a known defect that passed
   with 70–100 points (U02 and U15 policy conflicts, U05/U06 vague words, U07 contradiction, U13 untestable). Fixed
-  with the [stricter Gate 1](#whats-new); the effect on the real model will be measured in the next run pair.
+  with the [stricter Gate 1](#whats-new) (11/17 → 12/17, see above).
+* **The remaining wrong Gate 1 decisions are model errors**: the model found U06 (vague words) and U13 (untestable)
+  but rated them *minor*, and it missed the contradiction in U07 completely (score 100). Letting the model's major
+  findings block would not help here. More code rules cannot close this gap without tuning on this sample; a larger
+  model is the next step to measure.
 * **Gaps recorded but deliberately not fixed** (fixing them from this sample would turn it into a second
   development sample): the number conflict rule does not read "weeks" as a unit (U15, 6 vs 8 weeks); the German
   vague words "baldmöglichst" and "großzügig" are not in the rule list (U06 was found by the model only); the
