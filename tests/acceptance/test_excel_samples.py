@@ -31,3 +31,34 @@ def test_shall_requirements_and_german_stories_are_split_into_columns():
     assert reqs["BKU-09"].role == "" and reqs["BKU-09"].goal.startswith("The portal shall store")
     assert reqs["BKU-03"].role == "Kunde" and reqs["BKU-03"].benefit.startswith("ich weiß")
     assert reqs["INV-310"].title == "Securities order"
+
+
+@pytest.mark.parametrize(
+    ("xlsx", "catalog"),
+    [
+        ("banking_requirements_v1.xlsx", "banking_catalog.yaml"),
+        ("banking_unseen_requirements_v1.xlsx", "banking_unseen_catalog.yaml"),
+    ],
+)
+def test_excel_import_matches_the_answer_key(xlsx, catalog):
+    """Same criteria count as the answer key, and only stories without goal or criteria are incomplete:
+    a missing role or benefit is a minor review finding, as in the PDF import (it made 7 stories fail Gate 1)."""
+    import yaml
+
+    key = {s["title"]: s for s in yaml.safe_load((SAMPLES / catalog).read_text(encoding="utf-8"))["stories"]}
+    for r in read_excel(SAMPLES / xlsx, MockLLM())[0]:
+        s = key[r.title]
+        assert len(r.acceptance_criteria) == len(s.get("ac") or []), r.title
+        no_ac = any(d["type"] == "missing_ac" for d in s.get("defects") or [])
+        assert (r.status == "incomplete") == no_ac, r.title
+
+
+def test_semicolon_splits_criteria_only_in_a_one_line_cell():
+    from aiqa.adapters.excel import _split
+
+    assert _split("A is shown; B is saved; C is sent") == ["A is shown", "B is saved", "C is sent"]
+    assert _split("Login works\nThe amount is at least 1 EUR; more than 2 decimals are rejected") == [
+        "Login works",
+        "The amount is at least 1 EUR; more than 2 decimals are rejected",
+    ]
+    assert _split("• A; with a note\n• B") == ["A; with a note", "B"]

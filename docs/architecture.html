@@ -141,7 +141,7 @@ html{scroll-padding-top:24px}
  <h3>Excel adapter (kept as a second input)</h3>
  <div class="cols">
   <div>
-   <p class="dek">Reading the sheet, checking required fields, generating IDs and validating the schema are plain code (pandas, openpyxl, Pydantic). Known column names are matched with a synonym table. Only if a column is still unmatched, or one cell holds several acceptance criteria, does the adapter make one LLM call. You confirm its suggestion on the Upload page before the run starts, and each mapping is written into the JSON as a note.</p>
+   <p class="dek">Reading the sheet, checking required fields, generating IDs and validating the schema are plain code (pandas, openpyxl, Pydantic). Known column names are matched with a synonym table. Only if a column is still unmatched, or one cell holds several acceptance criteria, does the adapter make one LLM call. You confirm its suggestion on the Upload page before the run starts, and each mapping is written into the JSON as a note. Required fields are the same as in the PDF import (goal and acceptance criteria): a missing role or benefit is a review finding, not an incomplete story. Criteria are split per line or bullet; a semicolon separates criteria only in a one-line cell. Both rules were fixed after the first Excel evaluation runs, and a test checks the Excel import against the answer keys.</p>
    <h3>Columns of a backlog export (as in the Excel samples)</h3>
    <table class="stack">
     <thead><tr><th>Column</th><th>Required</th><th>Also recognised as</th></tr></thead>

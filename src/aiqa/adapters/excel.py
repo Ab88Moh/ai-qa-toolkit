@@ -44,13 +44,18 @@ SYNONYMS: dict[str, list[str]] = {
     ],
     "priority": ["priority", "prio", "importance", "moscow", "priorität"],
 }
-REQUIRED = ["title", "role", "goal", "acceptance_criteria"]
+# the same as the PDF import: a missing role or benefit is a review finding (minor), not an incomplete story
+REQUIRED = ["goal", "acceptance_criteria"]
 
 
 def _split(cell: object) -> list[str]:
     if cell is None or (isinstance(cell, float) and pd.isna(cell)):
         return []
-    parts = re.split(r"\n|;|(?:^|\s)[•\-*]\s+", str(cell))
+    text = str(cell)
+    # one criterion per line or bullet; a semicolon separates criteria only in a one-line cell
+    # ("A; B; C"), otherwise it belongs to the sentence ("mindestens 0,01 EUR; mehr als 2 Nachkommastellen ...")
+    multi = "\n" in text.strip() or re.search(r"(?:^|\s)[•\-*]\s+", text)
+    parts = re.split(r"\n|(?:^|\s)[•\-*]\s+" if multi else r";", text)
     return [p.strip(" -•*\t") for p in parts if p and p.strip(" -•*\t")]
 
 

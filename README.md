@@ -77,6 +77,9 @@ covered by regression tests.
   points and the story could still pass. A vague word only in the goal or benefit does not block, because the
   criteria can still be tested. Found by the first run on the unseen sample, where all 6 wrong Gate 1 decisions
   were "should fail, passes".
+* **Excel import fixed**: a missing role no longer makes a story incomplete (a critical finding that fails Gate 1),
+  the same as in the PDF import, and a semicolon inside a criterion no longer splits it into two
+  ([details](#excel-versions-of-the-samples)).
 * **Number conflict rule fixed**: a conflict is reported only if *none* of the retrieved passages of the same
   document states the story's number. Before, each passage was checked on its own, so a loan term of 12 months
   "conflicted" with the 3–60 months of fixed-term deposits although the loan section states 12 months. Found on the
@@ -479,8 +482,25 @@ What this shows:
 benefit in separate columns; IDs stable from version 1 to 2): `banking_requirements_v1/_v2.xlsx` (development sample,
 answer key `banking_catalog.yaml`) and `banking_unseen_requirements_v1.xlsx` (unseen sample, answer key
 `banking_unseen_catalog.yaml`). Choose them with **Actions → Evaluate → format: xlsx**, or in the GUI. PDF pitfalls
-(tables, page breaks, headers) do not exist in Excel; an Excel-specific one does: the adapter splits criteria at
-";", so a criterion containing ";" (banking S14 in version 2) becomes two.
+(tables, page breaks, headers) do not exist in Excel.
+
+**First Excel runs (qwen2.5:7b, review stage)** found two bugs in the Excel import, both fixed since then:
+* a missing role made an Excel story *incomplete*, which is a critical finding and fails Gate 1 (the PDF import
+  only requires goal and criteria). This failed S26, S27 and U21 wrongly, and it made S28 and U13 fail "correctly"
+  for the wrong reason;
+* a semicolon split one criterion into two (S14: "mindestens 0,01 EUR betragen; Beträge mit mehr als 2
+  Nachkommastellen …"). A semicolon now separates criteria only in a one-line cell ("A; B; C").
+
+| Measure | development, xlsx | unseen, xlsx |
+|---|---|---|
+| stories extracted | 32/32 (S14: 4 criteria instead of 3) | 24/24 |
+| defect detection percentage | 85.7% (rules 14/14, model 2/5, duplicates 2/2) | 64.7% (rules 9/10, model 1/5, duplicates 1/2) |
+| Gate 1 as expected | 21/23 (S26, S27 failed through the role bug) | 13/17 (U21 failed through the role bug; U13 failed only through it) |
+| impact analysis v2 | 32/32, 3 added (expected 3) | – |
+
+Defect detection is in the range of the PDF runs (the model layer varies by about one finding per run). The Gate 1
+numbers are not comparable with the PDF runs until the Excel runs are repeated with the fixed import; a test now
+checks that the Excel import gives the same criteria count and the same complete/incomplete status as the answer key.
 
 ## Tool benchmarks
 
