@@ -63,10 +63,11 @@ def tc_row(c) -> dict[str, Any]:
     if data:
         actions.append(f"Test data: {data}")
     expected = c.expected_result
-    if len(c.steps) > 1:
-        expected = (
-            "\n".join(f"{i + 1}. {st.expected}" for i, st in enumerate(c.steps)) + f"\nOverall: {expected}"
-        )
+    per_step = [(i + 1, st.expected.strip()) for i, st in enumerate(c.steps) if st.expected.strip()]
+    if (
+        len(c.steps) > 1 and per_step
+    ):  # steps without an expected result of their own (e.g. added by a person)
+        expected = "\n".join(f"{i}. {e}" for i, e in per_step) + f"\nOverall: {expected}"
     return {
         "TC_ID": c.id,
         "TC_Type": c.test_type,
@@ -196,6 +197,8 @@ def metrics(s: RunState, settings: Settings) -> dict[str, Any]:
         "conditions_by_priority": dict(Counter(k.priority for k in conds)),
         "conditions_removed": sum(k.status == "removed" for k in s.conditions),
         "conditions_edited": sum(k.status == "edited" for k in s.conditions),
+        "conditions_added": sum(k.origin == "person" for k in s.live_conditions()),
+        "cases_added": sum(c.origin == "person" for c in live),
         "story_condition_coverage": len(with_conditions) / len(approved) if approved else 0.0,
         "condition_coverage": (len(conds) - len(open_conditions)) / len(conds) if conds else 0.0,
         "open_conditions": open_conditions,
@@ -325,6 +328,12 @@ def code_lessons(m: dict[str, Any], s: RunState) -> list[str]:
         out.append(
             f"At the conditions review a person edited {m['conditions_edited']} and removed "
             f"{m['conditions_removed']} proposed test conditions."
+        )
+    if m.get("conditions_added") or m.get("cases_added"):
+        out.append(
+            f"A person added {m.get('conditions_added', 0)} test conditions and {m.get('cases_added', 0)} test "
+            "cases the AI had missed (marked 'added by a person'; added cases use the technique "
+            "experience_based)."
         )
     retried = [rid for rid, n in s.retries.items() if n]
     if retried:

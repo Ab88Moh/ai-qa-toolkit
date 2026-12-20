@@ -25,7 +25,7 @@ Everything runs without paid accounts: a rule-based **mock LLM** on a small lapt
 > Manual GUI test with expected results: [`docs/MANUAL-TEST.md`](docs/MANUAL-TEST.md).
 > Public demo (portfolio link): [`docs/DEPLOY-DEMO.md`](docs/DEPLOY-DEMO.md). Locally: `AIQA_DEMO=1 streamlit run gui/app.py`.
 
-![Gate 1 review](docs/img/gate1.png)
+![Gate 1 review: 9 stories with planted defects failed, each with the reason](docs/img/gate1.png)
 
 ---
 
@@ -77,6 +77,13 @@ covered by regression tests.
   points and the story could still pass. A vague word only in the goal or benefit does not block, because the
   criteria can still be tested. Found by the first run on the unseen sample, where all 6 wrong Gate 1 decisions
   were "should fail, passes".
+* **Human in the loop extended**: a person can now **add a test condition** and **add a test case** the AI missed
+  and **edit the action** (steps and test data) of a test case; additions are marked *added by a person* and count
+  in the coverage checks ([details](#human-in-the-loop-where-a-person-decides)). The Gate 1 page now says why each
+  story failed, the change report names the stories, and Excel stories show their row number.
+* **Past defects no longer linked through IDs**: the number in a defect's story ID (LN-12) was read as an amount and
+  raised *Statement export* ("at most 12 months") to high priority because of a loan defect. Only the defect's
+  summary counts now.
 * **Excel import fixed**: a missing role no longer makes a story incomplete (a critical finding that fails Gate 1),
   the same as in the PDF import, and a semicolon inside a criterion no longer splits it into two. With the fix, Gate 1
   on the Excel files matches the PDF runs (22/23 and 14/17, [details](#excel-versions-of-the-samples)).
@@ -130,11 +137,13 @@ On macOS/Linux, activate with `source .venv/bin/activate`.
 ### Try the demo flow in the GUI
 
 1. **Knowledge base** → *Re-index changed files*.
-2. **Upload** → `samples/banking_requirements_v1.pdf` → *Extract stories* → check them → *Confirm stories and start*.
-3. **Gate 1 review** → stories with planted defects fail, e.g. *Session timeout* (vague words). Edit its criteria, e.g.
-   `Given a customer is inactive, when 10 minutes have passed, then the session ends`, then *Save my edit* and *Finish Gate 1*.
-4. **Test conditions** → one condition per acceptance criterion and business rule, high priority where past defects exist (e.g. *Account lockout*, DEF-17). Edit a title, merge two, or remove one with a reason → *Approve conditions and design tests*.
-5. **Gate 2 review** → test cases grouped by condition; keep, edit or reject → *Apply decisions and finish Gate 2*.
+2. **Upload** → *Use a sample document*: *Banking development sample, version 1* → *Load sample* → check the stories → *Confirm stories and start*.
+3. **Gate 1 review** → 9 stories with planted defects fail; the table says why (score, critical finding, or a blocking
+   rule finding such as *Business customer login*: 5 attempts vs 3 in the security policy). Edit the criteria of
+   *Session timeout*, e.g. `Given a customer is inactive, when 10 minutes have passed, then the session ends`, then
+   *Save my edit* and *Finish Gate 1 and analyse*.
+4. **Test conditions** → one condition per acceptance criterion and business rule, high priority where past defects exist (e.g. *Account lockout*, DEF-17). Add a condition the AI missed, edit a title, merge two, or remove one with a reason → *Approve conditions and design tests*.
+5. **Gate 2 review** → test cases grouped by condition; keep, edit (also the action and its test data) or reject; add a test case the AI missed → *Apply decisions and finish Gate 2*.
 6. **Sign off** → story → condition → case traceability; download the report and test cases → *Approve*.
 7. **Upload** `samples/banking_requirements_v2.pdf` with *Import as new version* → **Change report**: 4 changed, 2 editorial, 3 deleted, 4 added stories; the old tests and conditions of changed stories are *suspect*, those of deleted ones *obsolete*.
 8. **Search** → try `Tageslimit`, `password length`, or (with the real embedding model) the cross-language query `Kontosperre`.
@@ -168,7 +177,45 @@ aiqa runs                          list runs
 | New version | Maintenance testing, impact analysis (2.3); regression (2.2) | Content matching of stories, editorial vs changed | Re-index on push |
 | Tool selection agent | Tool selection and pilot project (6.2) | RAG explains measured results | Benchmarks in Actions |
 
-Human decisions are recorded in an audit trail at **Upload, Change report, Gate 1, Conditions review, Gate 2 and Sign off**. Gates are plain code: agents cannot skip or pass them.
+## Human in the loop: where a person decides
+
+The AI proposes, code checks the form, and a person decides at six points. Every decision is recorded in the audit
+trail (Run monitor, report section "Decisions"). Gates are plain code: agents cannot skip or pass them.
+
+| Point | What the person can do | Purpose |
+|---|---|---|
+| **1. Upload** | check each extracted story against its source text, **edit the acceptance criteria**, exclude a story (with a reason), confirm | the test basis is correct before anything runs |
+| **2. Change report** (new version) | approve the impact analysis; treat a "changed" story as editorial (with a reason) so its tests stay valid | decide what really changed |
+| **3. Gate 1** | for each failed story: accept the rewrite proposal, **edit the criteria**, override (only with a reason) or exclude; the page says why each story failed | only testable stories go to test analysis |
+| **4. Test conditions** | approve, **edit** (title, description, priority, linked stories, technique hints), **merge**, **remove** (with a reason), or **add a condition the AI missed** | decide *what* to test and its risk priority |
+| **5. Gate 2** | keep, **edit** (type, title, description, precondition, **action with test data**, expected result, postcondition) or reject a test case; **add a test case the AI missed**; request a new design round for a story | decide whether the test cases are correct and complete |
+| **6. Sign off** | edit the AI summary, approve, or send back to Gate 1 or Gate 2 (with a reason) | release the test design |
+
+<table>
+<tr><td><img src="docs/img/conditions.png" alt="Test conditions: approve, edit, merge, remove or add"></td>
+<td><img src="docs/img/gate2.png" alt="Gate 2: coverage per story, add a test case, keep, edit or reject"></td></tr>
+<tr><td align="center">4 · Test conditions</td><td align="center">5 · Gate 2</td></tr>
+<tr><td><img src="docs/img/signoff.png" alt="Sign off: metrics, risks, traceability story to condition to case"></td>
+<td><img src="docs/img/change-report.png" alt="Change report of version 2 with suspect and obsolete tests"></td></tr>
+<tr><td align="center">6 · Sign off</td><td align="center">2 · Change report (new version)</td></tr>
+</table>
+
+**Who ensures what.** *Structural coverage* is ensured by code: every acceptance criterion is covered by a test
+condition, every condition by at least one test case (part of Gate 2), every numeric limit by its boundary values,
+and every condition that can be violated by a negative case; missing items are created by code or reported. The
+person's main role is *correctness and relevance*: is the expected result right, is the priority right, is a case
+redundant or wrong (the test oracle problem: the model can be wrong, and only a person knows the business rules for
+sure).
+
+**Closing coverage gaps.**
+* **A condition or test case the AI missed** is added directly on the *Test conditions* or *Gate 2* page. It is
+  marked *added by a person* (added test cases use the technique *experience_based*, e.g. error guessing), traces to
+  its story and conditions, and counts in the coverage checks. An added condition that test design does not cover
+  is listed as *uncovered* at Gate 2, and the story fails until a case covers it: a gap is shown, never lost.
+* **A gap in the test basis** (something the story does not say at all, e.g. "what happens at exactly midnight?")
+  is closed in the story: add the criterion at Upload or Gate 1, or *send back to Gate 1* from Sign off. The toolkit
+  then derives a condition and test cases for it, and the traceability criterion → condition → case stays complete.
+  The author should be told, so the document is fixed too (see [future work](#lessons-learned-and-future-work)).
 
 ## The seven agents
 
@@ -186,7 +233,7 @@ Every agent call is logged (agent, tool, reason, time, tokens), visible on the *
 
 **Decision modes** (`agents.decide_mode` in `aiqa.yaml`):
 
-| Mode | Who decides the next step | LLM calls for the 6-story sample |
+| Mode | Who decides the next step | LLM calls (measured on an earlier 6-story sample) |
 |---|---|---|
 | `efficient` (default) | code follows each agent's standard order; the LLM makes the real choices (which techniques fit, scores, rewrites) | 50 |
 | `full` | the LLM decides every step (classic agent loop) | 173 |

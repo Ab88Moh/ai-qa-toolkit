@@ -84,10 +84,11 @@ class TestAnalysisAgent(ToolAgent):
             for r in stories:
                 hits = self.store.search("test_history", r.text(), k=4, filters={"doc_type": "defect"})
                 amounts = _amounts(r.text())  # a shared amount links languages: 5000 EUR in story and defect
+                # numbers only from the defect's summary: an ID such as LN-12 is no amount ("at most 12 months")
                 rel = [
                     h["text"]
                     for h in hits
-                    if _topic_match(_summary(h["text"]), r.text()) or amounts & _amounts(h["text"])
+                    if _topic_match(_summary(h["text"]), r.text()) or amounts & _amounts(_summary(h["text"]))
                 ]
                 if rel:
                     out[r.id] = rel
@@ -159,7 +160,11 @@ class TestAnalysisAgent(ToolAgent):
                 reasons = [f"story priority {self.by_id[r].priority or 'not set'}" for r in m["req_ids"][:1]]
                 hits = [d for r in m["req_ids"] for d in defects.get(r, [])]
                 text = f"{m['title']} {' '.join(m['criteria'])}"
-                close = [d for d in hits if _amounts(text) & _amounts(d) or checks.overlap(text, d) >= 0.4]
+                close = [
+                    d
+                    for d in hits
+                    if _amounts(text) & _amounts(_summary(d)) or checks.overlap(text, d) >= 0.4
+                ]
                 if close:
                     level = 2
                     reasons.append("past defect on the same behaviour: " + _defect_label(close[0]))

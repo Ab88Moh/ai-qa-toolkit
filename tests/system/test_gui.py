@@ -95,3 +95,18 @@ def test_conditions_page_approves_and_starts_design(app):
     s = w.load(s.run_id)
     assert s.conditions_approved and s.cases and all(c.condition_ids for c in s.cases)
     assert all(c.status == "approved" for c in s.conditions)
+
+
+def test_gate1_page_says_why_a_story_did_not_pass(app):
+    """A story with 85 points that a rule finding blocks must not look like a bug: the page names the reason."""
+    app.selectbox(key="sample_choice").set_value(
+        "Banking development sample, version 1 (32 stories, English and German)"
+    ).run()
+    app.button(key="load_sample").click().run()
+    next(b for b in app.button if b.label == "Confirm stories and start").click().run()
+    app.sidebar.radio[0].set_value("Gate 1 review").run()
+    assert not app.exception
+    assert any("major finding of a code rule" in m.value for m in app.markdown)
+    reasons = [m.value for m in app.markdown if m.value.startswith("**Not passed:**")]
+    assert any("blocked by a rule finding" in r for r in reasons)  # Business customer login, 85 points
+    assert any("critical finding" in r for r in reasons)  # Password reset: no criteria

@@ -12,7 +12,7 @@ Switched on with the setting `AIQA_DEMO = "1"`; off by default, so your own use 
 | AI model | rule-based mock (no model, no download, no API key); a banner says so |
 | Search | offline embedder (keyword-like; no cross-language search) |
 | Data | every browser session gets its own temporary workspace and in-memory index; visitors never see each other's uploads; everything disappears when the session ends |
-| Samples | the five sample documents can be loaded with one click; a short guided tour is shown in the sidebar |
+| Samples | the six banking sample documents (development and unseen, PDF and Excel) can be loaded with one click; a short guided tour is shown in the sidebar |
 | Restrictions | uploads up to 10 MB and 40 stories; the knowledge base is read-only; no GitHub token field; benchmarks only with tools installed on the demo server (others are listed as skipped) |
 
 Try it locally first:

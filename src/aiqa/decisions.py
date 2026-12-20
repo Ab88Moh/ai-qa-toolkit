@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import re
+
+from .schemas import TestCase, TestCondition, TestStep
 from .state import RunState
 
 
@@ -104,6 +107,48 @@ def conditions_action(
     s.decide("conditions", cid, action, reason, user)
 
 
+def add_condition(
+    s: RunState,
+    title: str,
+    req_ids: list[str],
+    priority: str = "medium",
+    description: str = "",
+    reason: str = "",
+    user: str = "tester",
+) -> str:
+    """A test condition the analysis missed, added by a person before test design. Its text counts as the
+    criterion it covers, so test design creates cases for it and Gate 2 checks that it is covered."""
+    if s.conditions_approved:
+        raise DecisionError("the conditions are already approved")
+    if not title.strip():
+        raise DecisionError("a test condition needs a title")
+    ids = list(dict.fromkeys(x for x in req_ids if x in s.approved_ids))
+    if not ids:
+        raise DecisionError("a test condition needs at least one approved story")
+    if priority not in ("high", "medium", "low"):
+        raise DecisionError("priority must be high, medium or low")
+    numbers = [int(c.id.split("-")[-1]) for c in s.conditions if c.id.split("-")[-1].isdigit()]
+    cid = f"TCO-{max(numbers, default=0) + 1:03d}"
+    text = title.strip() + (f": {description.strip()}" if description.strip() else "")
+    s.conditions.append(
+        TestCondition(
+            id=cid,
+            title=title.strip(),
+            description=description.strip(),
+            req_ids=ids,
+            criteria=[text],
+            priority=priority,
+            reason="added by a person" + (f": {reason.strip()}" if reason.strip() else ""),
+            lang=s.req(ids[0]).lang,
+            status="approved",
+            origin="person",
+            notes=["added by a person at the conditions review"],
+        )
+    )
+    s.decide("conditions", cid, "add", reason, user)
+    return cid
+
+
 def merge_conditions(s: RunState, ids: list[str], reason: str = "", user: str = "tester") -> str:
     """Merge conditions that test the same thing: the first one keeps all stories and criteria; the others are removed."""
     found = [c for c in s.live_conditions() if c.id in ids]
@@ -142,6 +187,8 @@ def gate2_action(
         for k, v in (edits or {}).items():
             if k in ("title", "objective", "expected_result", "priority"):
                 setattr(c, k, v)
+            elif k == "steps":
+                c.steps = _steps(v, c.steps)
             elif k in ("preconditions", "postconditions"):
                 setattr(c, k, [x.strip() for x in (v.splitlines() if isinstance(v, str) else v) if x.strip()])
             elif k == "test_type" and v in ("positive", "negative"):
@@ -158,6 +205,73 @@ def gate2_action(
     else:
         raise DecisionError(f"unknown action {action}")
     s.decide("gate2", case_id, action, reason, user)
+
+
+def _steps(text: str | list[str], old: list[TestStep]) -> list[TestStep]:
+    """One step per line; a leading '1.' is numbering. The expected result of a step stays with its position."""
+    lines = text.splitlines() if isinstance(text, str) else list(text)
+    acts = [re.sub(r"^\s*\d+[.)]\s*", "", x).strip() for x in lines]
+    acts = [a for a in acts if a]
+    return [TestStep(action=a, expected=old[i].expected if i < len(old) else "") for i, a in enumerate(acts)]
+
+
+def add_case(
+    s: RunState,
+    req_id: str,
+    condition_ids: list[str],
+    title: str,
+    expected_result: str,
+    test_type: str = "positive",
+    objective: str = "",
+    preconditions: str = "",
+    steps: str = "",
+    postconditions: str = "",
+    reason: str = "",
+    user: str = "tester",
+) -> str:
+    """A test case added by a person at Gate 2 (experience-based, e.g. error guessing). It is kept, traces to
+    its story and conditions, and is marked as added by a person in the report."""
+    if req_id not in s.approved_ids:
+        raise DecisionError("a test case needs an approved story")
+    if not title.strip() or not expected_result.strip() or not steps.strip():
+        raise DecisionError("a test case needs a title, an action and an expected result")
+    if test_type not in ("positive", "negative"):
+        raise DecisionError("TC_Type must be positive or negative")
+    valid = {c.id for c in s.conditions_for(req_id)}
+    conds = [c for c in condition_ids if c in valid]
+    if valid and not conds:
+        raise DecisionError("link the test case to at least one test condition of the story")
+    prefix = f"TC-{req_id}-"
+    numbers = [
+        int(c.id[len(prefix) :]) for c in s.cases if c.id.startswith(prefix) and c.id[len(prefix) :].isdigit()
+    ]
+    cid = f"{prefix}{max(numbers, default=0) + 1:02d}"
+    s.cases.append(
+        TestCase(
+            id=cid,
+            req_id=req_id,
+            technique="experience_based",
+            title=title.strip(),
+            objective=objective.strip(),
+            test_type=test_type,
+            preconditions=[x.strip() for x in preconditions.splitlines() if x.strip()],
+            steps=_steps(steps, []),
+            expected_result=expected_result.strip(),
+            postconditions=[x.strip() for x in postconditions.splitlines() if x.strip()],
+            priority=max(
+                (c.priority for c in s.conditions if c.id in conds),
+                key=lambda p: {"low": 0, "medium": 1, "high": 2}.get(p, 1),
+                default="medium",
+            ),
+            lang=s.req(req_id).lang,
+            rationale="added by a person" + (f": {reason.strip()}" if reason.strip() else ""),
+            condition_ids=conds,
+            status="kept",
+            origin="person",
+        )
+    )
+    s.decide("gate2", cid, "add", reason, user)
+    return cid
 
 
 def request_new_round(s: RunState, rid: str, user: str = "tester") -> None:

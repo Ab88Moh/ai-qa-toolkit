@@ -98,6 +98,7 @@ class TestCondition(BaseModel):
     lang: str = "en"
     status: str = "proposed"  # proposed | approved | edited | removed | suspect | obsolete
     notes: list[str] = Field(default_factory=list)
+    origin: str = "ai"  # ai | person (added by a person at the conditions review)
 
 
 class TestStep(BaseModel):
@@ -135,6 +136,7 @@ class TestCase(BaseModel):
     status: str = "proposed"  # proposed | kept | edited | rejected | suspect | obsolete
     judge_score: float | None = None
     judge_notes: list[str] = Field(default_factory=list)
+    origin: str = "ai"  # ai | person (added by a person at Gate 2)
 
 
 class Decision(BaseModel):

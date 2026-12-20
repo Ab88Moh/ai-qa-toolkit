@@ -25,6 +25,7 @@ if str(ROOT / "src") not in sys.path:  # hosted without 'pip install -e .' (e.g.
     sys.path.insert(0, str(ROOT / "src"))
 
 from aiqa import decisions as D  # noqa: E402
+from aiqa import gates  # noqa: E402
 from aiqa.config import load_settings  # noqa: E402
 from aiqa.rag.ingest import FOLDER_COLLECTION  # noqa: E402
 from aiqa.state import RunState  # noqa: E402
@@ -119,9 +120,12 @@ with st.sidebar:
         with st.expander("Demo guide (2 minutes)", expanded=True):
             st.markdown(
                 "1. **Upload**: choose *Banking development sample, version 1* → *Load sample* → *Confirm stories and start*\n"
-                "2. **Gate 1 review**: stories with planted defects failed; edit one, override one with a reason\n"
-                "3. **Test conditions**: what to test, per story; edit, merge or remove → *Approve and design*\n"
-                "4. **Gate 2 review**: test cases grouped by condition; keep or reject → *Apply decisions*\n"
+                "2. **Gate 1 review**: stories with planted defects failed, each with the reason; edit one, "
+                "override one with a reason\n"
+                "3. **Test conditions**: what to test, per story; add one the AI missed, edit, merge or remove → "
+                "*Approve and design*\n"
+                "4. **Gate 2 review**: test cases grouped by condition; keep, edit or reject, add one the AI missed → "
+                "*Apply decisions*\n"
                 "5. **Sign off**: metrics, story → condition → case traceability, download `report.html`\n"
                 "6. **Upload** *Banking development sample, version 2* with *Import as new version* → **Change report**\n"
                 "7. **Search**: try `Tageslimit` or `password length`"
@@ -164,6 +168,8 @@ with st.sidebar:
         st.info(f"Next: {WAIT_LABEL.get(wp, wp)}")
 
 state = current()
+if st.session_state.get("flash"):  # a confirmation that must survive the rerun after a decision
+    st.success(st.session_state.pop("flash"))
 
 
 # ------------------------------------------------------------------ pages
@@ -216,7 +222,9 @@ def page_upload() -> None:
         if r.status == "excluded":
             continue
         with st.expander(
-            f"{r.id} · {r.title}  ({r.lang}, pages {r.source.pages or r.source.row}) — {r.status}"
+            f"{r.id} · {r.title}  ({r.lang}, "
+            + (f"row {r.source.row}" if r.source.row else f"pages {r.source.pages}")
+            + f") — {r.status}"
         ):
             c1, c2 = st.columns(2)
             c1.markdown(
@@ -356,10 +364,17 @@ def page_changes() -> None:
     c = st.columns(5)
     for i, k in enumerate(["added", "changed", "editorial", "unchanged", "deleted"]):
         c[i].metric(k.capitalize(), len(r[k]))
+    titles = {q.id: q.title for q in s.requirements}
+    name = lambda rid: f"{rid} {titles[rid]}" if rid in titles else rid  # noqa: E731
     for x in r["changed"]:
-        st.markdown(f"**Changed {x['id']}** · {x['reason']}")
+        st.markdown(f"**Changed {name(x['id'])}** · {x['reason']}")
     for x in r["editorial"]:
-        st.markdown(f"Editorial {x['id']} · {x['reason']}")
+        st.markdown(f"Editorial {name(x['id'])} · {x['reason']}")
+    added = [x["id"] if isinstance(x, dict) else x for x in r["added"]]
+    if added:
+        st.markdown("Added: " + ", ".join(name(x) for x in added))
+    if r["deleted"]:
+        st.markdown("Deleted (IDs of the previous version): " + ", ".join(r["deleted"]))
     st.write("Suspect test cases:", ", ".join(r["suspect_cases"]) or "none")
     st.write("Obsolete test cases:", ", ".join(r["obsolete_cases"]) or "none")
     st.write("Suspect test conditions:", ", ".join(r.get("suspect_conditions", [])) or "none")
@@ -370,7 +385,7 @@ def page_changes() -> None:
     overrides = {}
     for x in r["changed"]:
         reason = st.text_input(
-            f"{x['id']}: reason to treat as editorial (keeps its tests valid)", key=f"ed_{x['id']}"
+            f"{name(x['id'])}: reason to treat as editorial (keeps its tests valid)", key=f"ed_{x['id']}"
         )
         if reason:
             overrides[x["id"]] = reason
@@ -380,19 +395,44 @@ def page_changes() -> None:
         advance(s)
 
 
+def gate1_reason(d: dict, threshold: int, short: bool = False) -> str:
+    """Why a story did not pass Gate 1, in the order the gate checks it (short: for the table)."""
+    out = []
+    if d.get("status") and d["status"] != "complete":
+        out.append(d["status"] if short else f"story is {d['status']} (goal or acceptance criteria missing)")
+    if d.get("critical"):
+        out.append("critical finding")
+    if d.get("blocking_rule_findings"):
+        out.append(
+            "rule finding"
+            if short
+            else "blocked by a rule finding: " + "; ".join(d["blocking_rule_findings"])
+        )
+    if d.get("score", 100) < threshold:
+        out.append(f"score < {threshold}" if short else f"score {d['score']} below {threshold}")
+    return " · ".join(out) or "—"
+
+
 def page_gate1() -> None:
     st.header("Gate 1 review")
     s = current()
     if not s or not s.gate1:
         st.info("Gate 1 runs after the review agent.")
         return
-    st.write(f"Threshold: testability score ≥ {S.gates.gate1_min_score}, no critical finding.")
+    st.write(
+        f"Threshold: testability score ≥ {S.gates.gate1_min_score}, no critical finding, and no major finding of a "
+        "code rule (a conflict with a domain document, a vague word in an acceptance criterion): such a finding "
+        "stops the story even with a high score."
+    )
     rows = [
         {
             "story": rid,
             "title": s.req(rid).title,
             "score": d["score"],
             "passed": rid in s.gate1.passed_ids,
+            "why not passed": gate1_reason(d, S.gates.gate1_min_score, short=True)
+            if rid in s.gate1.failed_ids
+            else "",
             "override": rid in s.overrides,
         }
         for rid, d in s.gate1.details["stories"].items()
@@ -404,6 +444,8 @@ def page_gate1() -> None:
     for rid in open_ids:
         r, rv, rw = s.req(rid), s.reviews[rid], s.rewrites.get(rid)
         with st.expander(f"{rid} · {r.title} · score {rv.score}", expanded=True):
+            why = gate1_reason(s.gate1.details["stories"].get(rid, {}), S.gates.gate1_min_score)
+            st.markdown(f"**Not passed:** {why}")
             for f in rv.findings:
                 st.markdown(f"- **{f.severity.value}** {f.type}: {f.text} _{f.evidence}_ (−{f.penalty})")
             proposal = "\n".join(rw.proposed_criteria) if rw else ""
@@ -457,6 +499,31 @@ def page_conditions() -> None:
             "Suspect after a story change (replaced by the new analysis): "
             + ", ".join(f"{k.id} {k.title}" for k in suspect)
         )
+    if not s.conditions_approved:
+        with (
+            st.expander("Add a test condition the analysis missed"),
+            st.form("add_condition", clear_on_submit=True),
+        ):
+            t = st.text_input("Title (what to test)")
+            ids = st.multiselect(
+                "Stories",
+                s.approved_ids,
+                format_func=lambda x: f"{x} {s.req(x).title}",
+                key="add_tco_stories",
+            )
+            c1, c2 = st.columns([1, 3])
+            prio = c1.selectbox("Priority", ["high", "medium", "low"], index=1)
+            desc = c2.text_input("Description (optional)")
+            why = st.text_input("Reason (recorded in the audit trail)")
+            if st.form_submit_button("Add test condition"):
+                try:
+                    cid = D.add_condition(s, t, ids, prio, desc, why)
+                except D.DecisionError as e:
+                    st.error(str(e))
+                else:
+                    s.save(W.data)
+                    st.session_state["flash"] = f"{cid} added; test design will create test cases for it."
+                    st.rerun()
     df = pd.DataFrame(
         [
             {
@@ -549,6 +616,38 @@ def page_gate2() -> None:
         pd.DataFrame([{"story": k, **v} for k, v in s.gate2.details["stories"].items()]), hide_index=True
     )
     titles = {k.id: k.title for k in s.conditions}
+    if not s.gate2_decided:
+        with st.expander("Add a test case (experience-based, e.g. error guessing)"):
+            rid_new = st.selectbox(
+                "Story", s.approved_ids, format_func=lambda x: f"{x} {s.req(x).title}", key="add_tc_story"
+            )
+            with st.form("add_case", clear_on_submit=True):
+                conds = st.multiselect(
+                    "Test conditions",
+                    [k.id for k in s.conditions_for(rid_new)] if rid_new else [],
+                    format_func=lambda x: f"{x} {titles.get(x, '')[:60]}",
+                )
+                c1, c2 = st.columns([1, 3])
+                typ = c1.selectbox("TC_Type", ["positive", "negative"])
+                t = c2.text_input("Title")
+                obj = st.text_input("Description (test objective)")
+                pre = st.text_area("Precondition (one per line)", height=68)
+                act = st.text_area("Action with test data (one step per line)", height=90)
+                exp = st.text_area("Expected result", height=68)
+                post = st.text_area("Postcondition (one per line)", height=68)
+                why = st.text_input("Reason (recorded in the audit trail)")
+                if st.form_submit_button("Add test case"):
+                    try:
+                        cid = D.add_case(s, rid_new, conds, t, exp, typ, obj, pre, act, post, why)
+                    except D.DecisionError as e:
+                        st.error(str(e))
+                    else:
+                        s.gate2 = gates.gate2(
+                            [s.req(r) for r in s.approved_ids], s.cases, S.gates, s.live_conditions()
+                        )
+                        s.save(W.data)
+                        st.session_state["flash"] = f"{cid} added and kept."
+                        st.rerun()
     cases = sorted(
         (c for c in s.cases if c.status in ("proposed", "kept", "edited")),
         key=lambda c: (c.condition_ids[:1] or ["~"], c.id),  # grouped by test condition
@@ -556,12 +655,14 @@ def page_gate2() -> None:
     df = pd.DataFrame(
         [
             {
-                "decision": "keep" if (c.judge_score or 0) >= S.gates.gate2_min_judge else "reject",
+                "decision": "keep"
+                if c.origin == "person" or (c.judge_score or 0) >= S.gates.gate2_min_judge
+                else "reject",
                 "id": c.id,
                 "type": c.test_type,
                 "condition": ", ".join(f"{x} {titles.get(x, '')[:40]}" for x in c.condition_ids),
                 "story": c.req_id,
-                "technique": c.technique,
+                "technique": c.technique + (" (added by a person)" if c.origin == "person" else ""),
                 "title": c.title,
                 "objective": c.objective,
                 "precondition": "\n".join(c.preconditions),
@@ -582,7 +683,7 @@ def page_gate2() -> None:
         df,
         hide_index=True,
         width="stretch",
-        disabled=["id", "condition", "story", "technique", "action", "judge", "notes", "why"],
+        disabled=["id", "condition", "story", "technique", "judge", "notes", "why"],
         column_config={
             "decision": st.column_config.SelectboxColumn(options=["keep", "edit", "reject"]),
             "type": st.column_config.SelectboxColumn(options=["positive", "negative"]),
@@ -597,7 +698,15 @@ def page_gate2() -> None:
     if not s.gate2_decided and st.button("Apply decisions and finish Gate 2", type="primary"):
         orig = df.set_index("id")
         for _, row in edited.iterrows():
-            fields = ("title", "objective", "precondition", "expected_result", "postcondition", "type")
+            fields = (
+                "title",
+                "objective",
+                "precondition",
+                "action",
+                "expected_result",
+                "postcondition",
+                "type",
+            )
             o = orig.loc[row["id"]]
             changed = any(str(row[f] or "") != str(o[f] or "") for f in fields)
             action = "edit" if changed and row["decision"] != "reject" else row["decision"]
@@ -612,6 +721,11 @@ def page_gate2() -> None:
                     "expected_result": row["expected_result"],
                     "postconditions": str(row["postcondition"] or ""),
                     "test_type": row["type"],
+                    **(
+                        {"steps": str(row["action"] or "")}
+                        if str(row["action"] or "") != str(o["action"] or "")
+                        else {}
+                    ),
                 },
             )
         D.gate2_done(s, S.gates.gate2_min_judge)
