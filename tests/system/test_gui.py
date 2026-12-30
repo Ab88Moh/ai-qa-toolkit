@@ -94,6 +94,10 @@ def test_conditions_page_approves_and_starts_design(app):
     assert not app.exception
     s = w.load(s.run_id)
     assert s.conditions_approved and s.cases and all(c.condition_ids for c in s.cases)
+    app.sidebar.radio[0].set_value("Gate 2 review").run()
+    assert not app.exception
+    total = next(m for m in app.metric if m.label == "Test cases")
+    assert int(total.value) == sum(c.status in ("proposed", "kept", "edited") for c in s.cases)
     assert all(c.status == "approved" for c in s.conditions)
 
 
@@ -110,3 +114,44 @@ def test_gate1_page_says_why_a_story_did_not_pass(app):
     reasons = [m.value for m in app.markdown if m.value.startswith("**Not passed:**")]
     assert any("blocked by a rule finding" in r for r in reasons)  # Business customer login, 85 points
     assert any("critical finding" in r for r in reasons)  # Password reset: no criteria
+
+
+def test_add_condition_form_keeps_entries_after_an_error_and_clears_after_success(app):
+    app.selectbox(key="sample_choice").set_value(
+        "Banking development sample, version 1 (32 stories, English and German)"
+    ).run()
+    app.button(key="load_sample").click().run()
+    next(b for b in app.button if b.label == "Confirm stories and start").click().run()
+    app.sidebar.radio[0].set_value("Gate 1 review").run()
+    next(b for b in app.button if b.label == "Finish Gate 1 and analyse").click().run()
+    app.sidebar.radio[0].set_value("Test conditions").run()
+    before = int(app.metric[0].value)
+    title = "A locked account shows the remaining lock time"
+    next(t for t in app.text_input if t.label == "Title (what to test)").input(title)
+    next(b for b in app.button if b.label == "Add test condition").click().run()  # no story chosen
+    assert any("at least one approved story" in e.value for e in app.error)
+    assert next(t for t in app.text_input if t.label == "Title (what to test)").value == title  # not lost
+    next(m for m in app.multiselect if m.label == "Stories").select("REQ-001")
+    next(b for b in app.button if b.label == "Add test condition").click().run()
+    assert not app.exception
+    assert int(app.metric[0].value) == before + 1
+    assert any("added; test design will create test cases" in s.value for s in app.success)
+    assert next(t for t in app.text_input if t.label == "Title (what to test)").value == ""  # cleared
+
+
+def test_search_page_lists_only_matches_and_sorts_by_id(app):
+    app.selectbox(key="sample_choice").set_value(
+        "Banking development sample, version 1 (32 stories, English and German)"
+    ).run()
+    app.button(key="load_sample").click().run()
+    next(b for b in app.button if b.label == "Confirm stories and start").click().run()
+    app.sidebar.radio[0].set_value("Search").run()
+    assert any("compares spelling, not meaning" in c.value for c in app.caption)  # hash embedder in tests
+    app.text_input[0].input("Kontosperre").run()
+    assert any("No matching results" in i.value for i in app.info)
+    app.text_input[0].input("Überweisung").run()
+    next(s for s in app.selectbox if s.label == "Sort by").set_value("ID").run()
+    assert not app.exception
+    ids = [m.value.split(" · ")[0].strip("*") for m in app.markdown if m.value.startswith("**REQ-")]
+    assert ids and ids == sorted(ids)
+    assert all("keyword" in m.value for m in app.markdown if m.value.startswith("**REQ-"))

@@ -36,3 +36,12 @@ def test_hash_embedder_is_normalised_and_deterministic():
     e = HashEmbedder()
     v1, v2 = e.embed(["Tageslimit 5000"]), e.embed(["Tageslimit 5000"])
     assert v1 == v2 and abs(sum(x * x for x in v1[0]) - 1) < 1e-6
+
+
+def test_keyword_terms_use_the_search_stemming():
+    from aiqa.rag.sparse import keyword_terms
+
+    assert keyword_terms("Tageslimit", "Gegeben ein Tageslimit von 5000 EUR") == ["tageslimit"]
+    assert keyword_terms("Limit", "Gegeben ein Tageslimit von 5000 EUR") == ["limit"]  # compound ending
+    assert keyword_terms("passwords", "The password must have 8 characters") == ["passwords"]  # stem
+    assert keyword_terms("Kontosperre", "Kontostand anzeigen: der aktuelle Kontostand") == []

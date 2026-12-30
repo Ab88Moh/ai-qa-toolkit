@@ -124,6 +124,20 @@ def _features(text: str, lang: str) -> Counter[str]:
     return c
 
 
+def keyword_terms(query: str, text: str) -> list[str]:
+    """Query words found in the text with the same stemming as the keyword search (English or German, including
+    German compound endings: 'Limit' finds 'Tageslimit'). Empty if no query word occurs."""
+    found = []
+    for w in re.findall(r"[a-zäöüß0-9-]+", query.lower()):
+        for lang in ("en", "de"):
+            q = {f for f in _features(w, lang) if not f.startswith("~")}
+            t = _features(text, lang)
+            if q & set(t) or {"~" + f for f in q} & set(t):
+                found.append(w)
+                break
+    return found
+
+
 def encode(text: str, lang: str = "en") -> tuple[list[int], list[float]]:
     feats = _features(text, lang if lang in _STEM else "en")
     idx: dict[int, float] = {}

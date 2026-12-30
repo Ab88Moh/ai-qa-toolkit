@@ -81,6 +81,15 @@ covered by regression tests.
   and **edit the action** (steps and test data) of a test case; additions are marked *added by a person* and count
   in the coverage checks ([details](#human-in-the-loop-where-a-person-decides)). The Gate 1 page now says why each
   story failed, the change report names the stories, and Excel stories show their row number.
+* **GUI usability**: the Gate 2 page shows totals (test cases, positive/negative, added by a person, rejected,
+  stories passing); in the *Add …* forms Enter no longer submits a half-filled form and entries stay after an
+  error; the sign-off metric is called *Ready to execute* with the rule in its tooltip; in the demo the knowledge
+  base page shows no upload text or re-index button, and the upload says the demo limit (10 MB, 40 stories).
+* **Search lists only real matches**: a result must contain a search word (keyword match with English/German
+  stemming) or reach a meaning similarity of `rag.search_min_similarity` (35 %, checked against the golden queries
+  in CI); before, the page always listed 15 stories with a rank score that looked like relevance. Results show how
+  they matched and their relevance, and can be sorted by relevance or ID. With the offline embedder (demo, tests)
+  only keyword matches count, and the page says so.
 * **Past defects no longer linked through IDs**: the number in a defect's story ID (LN-12) was read as an amount and
   raised *Statement export* ("at most 12 months") to high priority because of a loan defect. Only the defect's
   summary counts now.
@@ -146,7 +155,7 @@ On macOS/Linux, activate with `source .venv/bin/activate`.
 5. **Gate 2 review** → test cases grouped by condition; keep, edit (also the action and its test data) or reject; add a test case the AI missed → *Apply decisions and finish Gate 2*.
 6. **Sign off** → story → condition → case traceability; download the report and test cases → *Approve*.
 7. **Upload** `samples/banking_requirements_v2.pdf` with *Import as new version* → **Change report**: 4 changed, 2 editorial, 3 deleted, 4 added stories; the old tests and conditions of changed stories are *suspect*, those of deleted ones *obsolete*.
-8. **Search** → try `Tageslimit`, `password length`, or (with the real embedding model) the cross-language query `Kontosperre`.
+8. **Search** → try `Tageslimit` or `Überweisung` (keyword matches), or, with the real embedding model, the cross-language query `Kontosperre` (finds *Account lockout*). Only matching stories are listed, each with how it matched and, with the real model, its relevance.
 
 ### Command line
 

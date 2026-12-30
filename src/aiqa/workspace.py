@@ -59,6 +59,31 @@ class Workspace:
             flt["current"] = True
         return self.store.search(collection, query, k=k, filters=flt)
 
+    def search_matches(
+        self,
+        query: str,
+        lang: str | None = None,
+        current_only: bool = True,
+        collection: str = "requirements",
+        k: int = 15,
+    ) -> list[dict[str, Any]]:
+        """Search results that really match: the text contains a query word (keyword match), or its meaning
+        similarity reaches rag.search_min_similarity. With the offline hash embedder only keyword matches count:
+        its similarity compares spelling, not meaning. Each hit gets 'match' and 'relevance' (0-1)."""
+        from .rag.sparse import keyword_terms
+
+        meaning = self.settings.embedding.provider != "hash"
+        out = []
+        for h in self.search(query, k=k, lang=lang, current_only=current_only, collection=collection):
+            terms = keyword_terms(query, h["text"])
+            sim = max(0.0, self.store.dense_similarity(query, h["text"])) if meaning else 0.0
+            ok_meaning = meaning and sim >= self.settings.rag.search_min_similarity
+            if not terms and not ok_meaning:
+                continue
+            kind = "keyword + meaning" if terms and ok_meaning else "keyword" if terms else "meaning"
+            out.append({**h, "match": kind, "terms": terms, "relevance": round(sim, 3) if meaning else None})
+        return out
+
     # ------------------------------------------------------------------ runs
     def latest_signed_run(self) -> RunState | None:
         for r in RunState.list_runs(self.data):

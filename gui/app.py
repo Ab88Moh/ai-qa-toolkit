@@ -128,7 +128,7 @@ with st.sidebar:
                 "*Apply decisions*\n"
                 "5. **Sign off**: metrics, story → condition → case traceability, download `report.html`\n"
                 "6. **Upload** *Banking development sample, version 2* with *Import as new version* → **Change report**\n"
-                "7. **Search**: try `Tageslimit` or `password length`"
+                "7. **Search**: try `Tageslimit` or `Überweisung`"
             )
             if REPO_URL:
                 st.markdown(f"[Source code on GitHub]({REPO_URL})")
@@ -183,6 +183,8 @@ def page_upload() -> None:
     c1, c2 = st.columns([3, 1])
     sample = c1.selectbox("Use a sample document", ["—", *SAMPLES], key="sample_choice")
     f = st.file_uploader("…or upload your own requirements file", type=["pdf", "xlsx"])
+    if DEMO:
+        st.caption(f"In the demo, files up to {DEMO_MAX_MB} MB and {DEMO_MAX_STORIES} stories are accepted.")
     as_version = (
         st.checkbox(
             f"Import as new version of run {prev.run_id} (v{prev.version}) and run impact analysis",
@@ -264,34 +266,79 @@ def highlight(text: str, query: str) -> str:
 
 def page_search() -> None:
     st.header("Search stories")
-    c1, c2, c3 = st.columns([4, 1, 1])
+    c1, c2, c3, c4 = st.columns([4, 1, 1, 1])
     q = c1.text_input("Keyword or question (English or German)", placeholder="e.g. Kontosperre, daily limit")
     lang = c2.selectbox("Language", ["any", "en", "de"])
     coll = c3.selectbox("Search in", ["requirements", "domain_docs", "test_history", "tool_knowledge"])
+    order = c4.selectbox("Sort by", ["relevance", "ID"], help="ID: story ID or source file")
     old = st.checkbox("Include older versions", value=False)
-    if q:
-        hits = W.search(q, k=15, lang=None if lang == "any" else lang, current_only=not old, collection=coll)
-        if not hits:
-            st.warning("No results. Is the knowledge base indexed? (page Knowledge base)")
-        for h in hits:
-            if coll == "requirements":
-                st.markdown(
-                    f"**{h.get('story_id')} · {h.get('title')}** · v{h.get('version')} · pages {h.get('pages')} · "
-                    f"{h.get('lang')} · score {h['score']:.3f}"
-                )
-            else:
-                st.markdown(
-                    f"**{h.get('source')}** · {h.get('section') or h.get('row', '')} · score {h['score']:.3f}"
-                )
-            st.markdown(highlight(h["text"][:600], q))
-            st.divider()
+    meaning = S.embedding.provider != "hash"
+    st.caption(
+        "Shown: results that contain a search word (keyword match, English or German word stems), or whose "
+        f"meaning similarity is at least {S.rag.search_min_similarity:.0%}."
+        if meaning
+        else "This mode uses the offline embedder, which compares spelling, not meaning: only keyword matches "
+        "are shown. Search by meaning and across languages (e.g. Kontosperre → Account lockout) needs the real "
+        "embedding model."
+    )
+    if not q:
+        return
+    if not W.store.stats().get(coll):
+        st.info(
+            "No stories indexed yet: confirm a run on the Upload page (stories are indexed with *Confirm stories "
+            "and start*)."
+            if coll == "requirements"
+            else "This collection is empty: index the knowledge base (page Knowledge base)."
+        )
+        return
+    hits = W.search_matches(q, lang=None if lang == "any" else lang, current_only=not old, collection=coll)
+    if not hits:
+        st.info(
+            "No matching results."
+            + ("" if meaning else " Try a word that occurs in the text, e.g. Tageslimit or password.")
+        )
+        return
+    if order == "ID":
+        key = (
+            (lambda h: _id_key(str(h.get("story_id"))))
+            if coll == "requirements"
+            else (lambda h: (str(h.get("source")), str(h.get("section") or h.get("row", ""))))
+        )
+        hits = sorted(hits, key=key)
+    elif meaning:
+        hits = sorted(hits, key=lambda h: h["relevance"] or 0, reverse=True)
+    st.write(f"{len(hits)} matching result(s)")
+    for h in hits:
+        how = h["match"] + (f" ({', '.join(h['terms'])})" if h["terms"] else "")
+        rel = f" · relevance {h['relevance']:.0%}" if h["relevance"] is not None else ""
+        if coll == "requirements":
+            st.markdown(
+                f"**{h.get('story_id')} · {h.get('title')}** · v{h.get('version')} · pages {h.get('pages')} · "
+                f"{h.get('lang')} · {how}{rel}"
+            )
+        else:
+            st.markdown(f"**{h.get('source')}** · {h.get('section') or h.get('row', '')} · {how}{rel}")
+        st.markdown(highlight(h["text"][:600], q))
+        st.divider()
+
+
+def _id_key(rid: str) -> tuple:
+    """REQ-002 before REQ-010 before US-130: prefix, then number."""
+    m = re.match(r"([A-Za-z]+)-?(\d+)", rid)
+    return (m.group(1), int(m.group(2))) if m else (rid, 0)
 
 
 def page_knowledge() -> None:
     st.header("Knowledge base")
     st.write(
-        "Files in knowledge/samples are part of the repository. Your own files go to knowledge/private, "
-        "which is excluded from Git."
+        "What the RAG knows: each collection is searched by the agents (domain documents for the review and test "
+        "design, past tests and defects for priorities and examples, tool notes for the tool ranking)."
+        + (
+            ""
+            if DEMO
+            else " Files in knowledge/samples are part of the repository. Your own files go to "
+            "knowledge/private, which is excluded from Git."
+        )
     )
     stats = W.store.stats()
     st.dataframe(pd.DataFrame([{"collection": k, "chunks": v} for k, v in stats.items()]), hide_index=True)
@@ -316,7 +363,7 @@ def page_knowledge() -> None:
         for f in files:
             (d / f.name).write_bytes(f.getvalue())
         st.success(f"Saved {len(files)} file(s). Click Re-index.")
-    if st.button("Re-index changed files", type="primary"):
+    if not DEMO and st.button("Re-index changed files", type="primary"):
         with st.spinner("Indexing…"):
             st.json(W.ingest())
     rows = [
@@ -502,7 +549,9 @@ def page_conditions() -> None:
     if not s.conditions_approved:
         with (
             st.expander("Add a test condition the analysis missed"),
-            st.form("add_condition", clear_on_submit=True),
+            # Enter does not submit (a half-filled form would be sent); entries stay after an error and are
+            # cleared after a successful add (a new form key)
+            st.form(f"add_condition_{st.session_state.get('form_n', 0)}", enter_to_submit=False),
         ):
             t = st.text_input("Title (what to test)")
             ids = st.multiselect(
@@ -523,6 +572,7 @@ def page_conditions() -> None:
                 else:
                     s.save(W.data)
                     st.session_state["flash"] = f"{cid} added; test design will create test cases for it."
+                    st.session_state["form_n"] = st.session_state.get("form_n", 0) + 1
                     st.rerun()
     df = pd.DataFrame(
         [
@@ -612,6 +662,18 @@ def page_gate2() -> None:
         f"Threshold: each approved story has tests, an average judge score ≥ {S.gates.gate2_min_judge}, and every "
         "test condition of the story is covered by at least one test case."
     )
+    live = [c for c in s.cases if c.status in ("proposed", "kept", "edited")]
+    m = st.columns(5)
+    m[0].metric(
+        "Test cases", len(live), help="Proposed, kept and edited test cases (rejected ones not counted)"
+    )
+    m[1].metric(
+        "Positive / negative",
+        f"{sum(c.test_type == 'positive' for c in live)} / {sum(c.test_type == 'negative' for c in live)}",
+    )
+    m[2].metric("Added by a person", sum(c.origin == "person" for c in live))
+    m[3].metric("Rejected", sum(c.status == "rejected" for c in s.cases))
+    m[4].metric("Stories passing Gate 2", f"{len(s.gate2.passed_ids)} / {len(s.approved_ids)}")
     st.dataframe(
         pd.DataFrame([{"story": k, **v} for k, v in s.gate2.details["stories"].items()]), hide_index=True
     )
@@ -621,7 +683,7 @@ def page_gate2() -> None:
             rid_new = st.selectbox(
                 "Story", s.approved_ids, format_func=lambda x: f"{x} {s.req(x).title}", key="add_tc_story"
             )
-            with st.form("add_case", clear_on_submit=True):
+            with st.form(f"add_case_{st.session_state.get('form_n', 0)}", enter_to_submit=False):
                 conds = st.multiselect(
                     "Test conditions",
                     [k.id for k in s.conditions_for(rid_new)] if rid_new else [],
@@ -647,6 +709,7 @@ def page_gate2() -> None:
                         )
                         s.save(W.data)
                         st.session_state["flash"] = f"{cid} added and kept."
+                        st.session_state["form_n"] = st.session_state.get("form_n", 0) + 1
                         st.rerun()
     cases = sorted(
         (c for c in s.cases if c.status in ("proposed", "kept", "edited")),
@@ -826,7 +889,12 @@ def page_signoff() -> None:
     m = r["metrics"]
     st.caption(f"Status: {r['status']} · run {s.run_id}")
     c = st.columns(6)
-    c[0].metric("Ready for test execution", "Yes" if m["ready"] else "No")
+    c[0].metric(
+        "Ready to execute",
+        "Yes" if m["ready"] else "No",
+        help="Ready for test execution: every active story passed Gate 1 (or was overridden), no story failed "
+        "Gate 2, every approved story and test condition is covered, and the judge average reaches the threshold.",
+    )
     c[1].metric("Stories approved", f"{m['approved']} / {m['stories']}")
     c[2].metric("Test conditions", m.get("conditions_total", 0))
     c[3].metric("Test cases kept", m["cases_kept"])

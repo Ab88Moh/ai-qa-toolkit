@@ -41,3 +41,46 @@ def test_cross_language_with_real_model(settings, tmp_path):
     )
     assert res["recall_by_kind"]["cross"] >= 0.8 and res["recall_at_5"] >= settings.rag.min_recall_at_5
     assert Path(tmp_path).exists()
+
+
+def _golden():
+    import yaml
+
+    return yaml.safe_load((ROOT / "tests" / "golden" / "rag_queries.yaml").read_text(encoding="utf-8"))[
+        "queries"
+    ]
+
+
+def test_search_page_shows_only_matching_stories_offline(ws):
+    """Offline (hash embedder) only keyword matches are shown: no list of 15 unrelated stories."""
+    from aiqa.adapters import read_pdf
+    from aiqa.llm.mock import MockLLM
+    from aiqa.rag.ingest import index_requirements
+
+    index_requirements(ws.store, read_pdf(SAMPLES / "banking_requirements_v1.pdf", MockLLM()))
+    assert ws.search_matches("Kontosperre") == []  # 'Konto' in 'Kontostand' is no match
+    hits = ws.search_matches("Tageslimit")
+    assert [h["title"] for h in hits] == ["Überweisungslimit"] and hits[0]["match"] == "keyword"
+    assert "Password rules" in [h["title"] for h in ws.search_matches("password length")]
+    keyword_queries = [g for g in _golden() if g["kind"] != "cross"]
+    found = sum(any(h["title"] == g["expect"] for h in ws.search_matches(g["q"])) for g in keyword_queries)
+    assert found / len(keyword_queries) >= 0.8, found  # the filter keeps the expected stories
+
+
+@pytest.mark.model
+def test_search_threshold_keeps_the_expected_stories_with_real_model(settings):
+    """rag.search_min_similarity must not hide what the golden queries expect, also across languages."""
+    from aiqa.adapters import read_pdf
+    from aiqa.llm.mock import MockLLM
+    from aiqa.rag.ingest import index_requirements
+    from aiqa.workspace import Workspace
+
+    settings.embedding.provider = "fastembed"
+    w = Workspace(settings)
+    index_requirements(w.store, read_pdf(SAMPLES / "banking_requirements_v1.pdf", MockLLM()))
+    golden = _golden()
+    found = [g["q"] for g in golden if any(h["title"] == g["expect"] for h in w.search_matches(g["q"]))]
+    assert len(found) / len(golden) >= 0.9, sorted(set(g["q"] for g in golden) - set(found))
+    hits = w.search_matches("Kontosperre nach Fehlversuchen")
+    assert hits and hits[0]["title"] == "Account lockout"
+    assert len(w.search_matches("Kontosperre nach Fehlversuchen")) < 15  # not every story
