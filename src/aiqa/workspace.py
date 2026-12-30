@@ -82,6 +82,8 @@ class Workspace:
                 continue
             kind = "keyword + meaning" if terms and ok_meaning else "keyword" if terms else "meaning"
             out.append({**h, "match": kind, "terms": terms, "relevance": round(sim, 3) if meaning else None})
+        if meaning:  # best match first (the hybrid search returns rank order, not relevance)
+            out.sort(key=lambda h: h["relevance"], reverse=True)
         return out
 
     # ------------------------------------------------------------------ runs

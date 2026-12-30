@@ -305,8 +305,6 @@ def page_search() -> None:
             else (lambda h: (str(h.get("source")), str(h.get("section") or h.get("row", ""))))
         )
         hits = sorted(hits, key=key)
-    elif meaning:
-        hits = sorted(hits, key=lambda h: h["relevance"] or 0, reverse=True)
     st.write(f"{len(hits)} matching result(s)")
     for h in hits:
         how = h["match"] + (f" ({', '.join(h['terms'])})" if h["terms"] else "")
