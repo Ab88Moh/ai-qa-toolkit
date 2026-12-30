@@ -38,9 +38,9 @@ class RagCfg(BaseModel):
     duplicate_threshold: float = 0.65  # candidates for a duplicate; a model call confirms each pair
     min_recall_at_5: float = 0.8
     min_mrr: float = 0.6
-    search_min_similarity: float = (
-        0.35  # search page: meaning matches below this are not shown (checked in CI)
-    )
+    # search page: meaning matches below the minimum, or more than the gap below the best match, are not shown
+    search_min_similarity: float = 0.35
+    search_max_gap: float = 0.15
 
 
 class GatesCfg(BaseModel):

@@ -86,10 +86,14 @@ covered by regression tests.
   error; the sign-off metric is called *Ready to execute* with the rule in its tooltip; in the demo the knowledge
   base page shows no upload text or re-index button, and the upload says the demo limit (10 MB, 40 stories).
 * **Search lists only real matches**: a result must contain a search word (keyword match with English/German
-  stemming) or reach a meaning similarity of `rag.search_min_similarity` (35 %, checked against the golden queries
-  in CI); before, the page always listed 15 stories with a rank score that looked like relevance. Results show how
-  they matched and their relevance, and can be sorted by relevance or ID. With the offline embedder (demo, tests)
-  only keyword matches count, and the page says so.
+  stemming) or be a meaning match: its relevance (the best similarity of the query to one *sentence* of the story)
+  is at least 35 % and at most 0.15 below the best match. Before, the page always listed 15 stories with a rank
+  score that looked like relevance. Measured with the real model on the 30 golden queries: the expected story is
+  kept in 29 and listed first in 24 (whole-story similarity: 22), about 5 stories are shown instead of 15, and
+  unrelated queries ("weather forecast tomorrow", "Pizza bestellen") show nothing. Known limitation of the small
+  multilingual model: "Kontosperre" is rated closest to *Kontostand* (shared "Konto"), so *Account lockout* is not
+  shown for it. Results show how they matched and their relevance, sortable by relevance or ID. With the offline
+  embedder (demo, tests) only keyword matches count, and the page says so.
 * **Past defects no longer linked through IDs**: the number in a defect's story ID (LN-12) was read as an amount and
   raised *Statement export* ("at most 12 months") to high priority because of a loan defect. Only the defect's
   summary counts now.
@@ -155,7 +159,7 @@ On macOS/Linux, activate with `source .venv/bin/activate`.
 5. **Gate 2 review** → test cases grouped by condition; keep, edit (also the action and its test data) or reject; add a test case the AI missed → *Apply decisions and finish Gate 2*.
 6. **Sign off** → story → condition → case traceability; download the report and test cases → *Approve*.
 7. **Upload** `samples/banking_requirements_v2.pdf` with *Import as new version* → **Change report**: 4 changed, 2 editorial, 3 deleted, 4 added stories; the old tests and conditions of changed stories are *suspect*, those of deleted ones *obsolete*.
-8. **Search** → try `Tageslimit` or `Überweisung` (keyword matches), or, with the real embedding model, the cross-language query `Kontosperre` (finds *Account lockout*). Only matching stories are listed, each with how it matched and, with the real model, its relevance.
+8. **Search** → try `Tageslimit` or `Überweisung` (keyword matches), or, with the real embedding model, cross-language queries such as `Sitzung beenden bei Inaktivität` (finds *Session timeout*). Only matching stories are listed, each with how it matched and, with the real model, its relevance.
 
 ### Command line
 

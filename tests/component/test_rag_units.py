@@ -45,3 +45,6 @@ def test_keyword_terms_use_the_search_stemming():
     assert keyword_terms("Limit", "Gegeben ein Tageslimit von 5000 EUR") == ["limit"]  # compound ending
     assert keyword_terms("passwords", "The password must have 8 characters") == ["passwords"]  # stem
     assert keyword_terms("Kontosperre", "Kontostand anzeigen: der aktuelle Kontostand") == []
+    assert (
+        keyword_terms("Kontosperre nach Fehlversuchen", "Nach der Freigabe wechselt der Status") == []
+    )  # stop word

@@ -129,6 +129,8 @@ def keyword_terms(query: str, text: str) -> list[str]:
     German compound endings: 'Limit' finds 'Tageslimit'). Empty if no query word occurs."""
     found = []
     for w in re.findall(r"[a-zäöüß0-9-]+", query.lower()):
+        if w in STOP["en"] or w in STOP["de"]:  # 'nach', 'the' … are no keyword match
+            continue
         for lang in ("en", "de"):
             q = {f for f in _features(w, lang) if not f.startswith("~")}
             t = _features(text, lang)

@@ -26,6 +26,7 @@ rag:
   min_recall_at_5: 0.8      # golden-set thresholds checked in CI
   min_mrr: 0.6
   search_min_similarity: 0.35  # search page: meaning matches below this are not shown (golden queries checked in CI)
+  search_max_gap: 0.15         # ... nor meaning matches more than this below the best match (measured: about 3 shown)
 
 gates:
   gate1_min_score: 70       # testability score 0-100 per story

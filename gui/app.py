@@ -267,7 +267,9 @@ def highlight(text: str, query: str) -> str:
 def page_search() -> None:
     st.header("Search stories")
     c1, c2, c3, c4 = st.columns([4, 1, 1, 1])
-    q = c1.text_input("Keyword or question (English or German)", placeholder="e.g. Kontosperre, daily limit")
+    q = c1.text_input(
+        "Keyword or question (English or German)", placeholder="e.g. Tageslimit, daily transfer limit"
+    )
     lang = c2.selectbox("Language", ["any", "en", "de"])
     coll = c3.selectbox("Search in", ["requirements", "domain_docs", "test_history", "tool_knowledge"])
     order = c4.selectbox("Sort by", ["relevance", "ID"], help="ID: story ID or source file")
@@ -278,7 +280,7 @@ def page_search() -> None:
         f"meaning similarity is at least {S.rag.search_min_similarity:.0%}."
         if meaning
         else "This mode uses the offline embedder, which compares spelling, not meaning: only keyword matches "
-        "are shown. Search by meaning and across languages (e.g. Kontosperre → Account lockout) needs the real "
+        "are shown. Search by meaning and across languages (e.g. Sitzung beenden bei Inaktivität → Session timeout) needs the real "
         "embedding model."
     )
     if not q:
